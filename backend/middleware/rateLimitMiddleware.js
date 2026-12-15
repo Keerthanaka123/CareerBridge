@@ -1,34 +1,27 @@
 const rateLimit = require('express-rate-limit');
 
-const isTest = process.env.NODE_ENV === 'test';
+const isTestEnv = process.env.NODE_ENV === 'test';
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: isTest ? 500 : 30,
+  max: isTestEnv ? 500 : 30,
   standardHeaders: true,
   legacyHeaders: false,
   message: {
     success: false,
-    message: 'Too many authentication attempts. Please try again after 15 minutes.',
+    message: 'Too many authentication attempts. Please wait 15 minutes and try again.',
   },
 });
 
 const chatbotLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute
-  max: isTest ? 200 : 20,
+  max: isTestEnv ? 200 : 20,
   standardHeaders: true,
   legacyHeaders: false,
   message: {
     success: false,
-    message: 'Too many chatbot messages. Please wait a minute before sending more.',
+    message: 'You are sending messages too quickly. Please wait a moment before asking again.',
   },
 });
 
-const apiLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: isTest ? 2000 : 500,
-  standardHeaders: true,
-  legacyHeaders: false,
-});
-
-module.exports = { authLimiter, chatbotLimiter, apiLimiter };
+module.exports = { authLimiter, chatbotLimiter };

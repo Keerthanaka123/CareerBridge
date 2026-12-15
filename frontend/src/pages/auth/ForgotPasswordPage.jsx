@@ -1,18 +1,15 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Mail } from 'lucide-react';
-import PublicNavbar from '../../components/layout/PublicNavbar';
-import Card from '../../components/common/Card';
-import Input from '../../components/common/Input';
-import Button from '../../components/common/Button';
-import AlertMessage from '../../components/common/AlertMessage';
+import { KeyRound } from 'lucide-react';
+import Navbar from '../../components/layout/Navbar';
+import { Button, Card, Input, ErrorAlert } from '../../components/common/UI';
 import api from '../../services/api';
 
-const ForgotPasswordPage = () => {
+export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState(null);
   const [error, setError] = useState('');
+  const [result, setResult] = useState(null);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -20,68 +17,72 @@ const ForgotPasswordPage = () => {
     setResult(null);
     setLoading(true);
     try {
-      const res = await api.post('/auth/forgot-password', { email });
-      setResult(res.data);
+      const { data } = await api.post('/auth/forgot-password', { email: email.trim().toLowerCase() });
+      setResult(data);
     } catch (err) {
-      setError(err.response?.data?.message || 'Unable to process request.');
+      setError(err?.response?.data?.message || 'Unable to process password reset.');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-ivory-100">
-      <PublicNavbar />
-      <main className="flex-1 flex items-center justify-center px-4 py-12">
+    <div className="min-h-screen flex flex-col bg-[#FAF7F2]">
+      <Navbar />
+      <div className="flex-1 flex items-center justify-center px-4 py-12">
         <Card className="w-full max-w-md">
-          <h1 className="font-serif text-2xl font-bold text-navy-900 mb-1">Forgot Password</h1>
-          <p className="text-sm text-charcoal-500 mb-5">
-            Enter your registered email address to receive a password reset link.
-          </p>
+          <div className="text-center mb-6">
+            <div className="w-12 h-12 rounded-2xl cb-navy-gradient text-[#DFB94A] flex items-center justify-center mx-auto mb-3">
+              <KeyRound className="w-6 h-6" />
+            </div>
+            <h1 className="text-2xl font-bold text-[#0B1D3A]">Reset Your Password</h1>
+            <p className="text-sm text-slate-600 mt-1">
+              Enter your registered email address to receive reset instructions.
+            </p>
+          </div>
 
-          {error && <AlertMessage type="error" message={error} className="mb-4" />}
-          {result && (
-            <div className="mb-4 space-y-2">
-              <AlertMessage type="success" message={result.message} />
+          {error && <ErrorAlert message={error} />}
+
+          {result ? (
+            <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-900 space-y-2">
+              <p className="font-semibold">{result.message}</p>
               {result.devResetToken && (
-                <div className="p-3 rounded-xl bg-ivory-100 border border-ivory-300 text-xs">
-                  <p className="font-semibold text-navy-900">Development Preview Link:</p>
+                <div className="pt-2 border-t border-emerald-200">
+                  <p className="text-xs text-emerald-700 mb-1">
+                    Development Preview (SMTP unconfigured):
+                  </p>
                   <Link
-                    to={`/reset-password?token=${result.devResetToken}`}
-                    className="text-gold-600 underline break-all"
+                    to={`/reset-password/${result.devResetToken}`}
+                    className="text-xs font-bold underline text-[#0B1D3A]"
                   >
-                    Open Reset Password Form
+                    Open Password Reset Page →
                   </Link>
                 </div>
               )}
             </div>
+          ) : (
+            <form onSubmit={handleSubmit} className="space-y-4 mt-4">
+              <Input
+                label="Registered Email"
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+              />
+              <Button type="submit" loading={loading} className="w-full">
+                Send Reset Link
+              </Button>
+            </form>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <Input
-              label="Registered Email"
-              type="email"
-              icon={Mail}
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com"
-              required
-            />
-            <Button type="submit" variant="primary" className="w-full" loading={loading}>
-              Send Reset Link
-            </Button>
-          </form>
-
-          <p className="text-center text-sm text-charcoal-600 mt-5">
-            Remembered it?{' '}
-            <Link to="/login" className="font-semibold text-navy-900 underline">
+          <p className="text-center text-sm text-slate-600 mt-6">
+            <Link to="/login" className="font-semibold text-[#946F0E] hover:underline">
               Back to Login
             </Link>
           </p>
         </Card>
-      </main>
+      </div>
     </div>
   );
-};
-
-export default ForgotPasswordPage;
+}

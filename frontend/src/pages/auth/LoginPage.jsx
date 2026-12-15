@@ -1,39 +1,33 @@
-import React, { useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, Lock, Mail, GraduationCap } from 'lucide-react';
-import PublicNavbar from '../../components/layout/PublicNavbar';
-import Card from '../../components/common/Card';
-import Input from '../../components/common/Input';
-import Button from '../../components/common/Button';
-import AlertMessage from '../../components/common/AlertMessage';
-import api from '../../services/api';
-import { useAuth } from '../../hooks/useAuth';
+import { useState } from 'react';
+import { Link, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
+import { Eye, EyeOff, LogIn } from 'lucide-react';
+import Navbar from '../../components/layout/Navbar';
+import { Button, Card, Input, ErrorAlert } from '../../components/common/UI';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import { getRoleHomePath } from '../../components/common/ProtectedRoute';
 
-const ROLE_REDIRECT = {
-  student: '/student/dashboard',
-  mentor: '/mentor/dashboard',
-  admin: '/admin/dashboard',
-};
-
-const LoginPage = () => {
-  const location = useLocation();
+export default function LoginPage() {
   const navigate = useNavigate();
-  const toast = useToast();
-  const { loginSuccess } = useAuth();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const { login } = useAuth();
+  const { showToast } = useToast();
 
   const [email, setEmail] = useState(location.state?.registeredEmail || '');
   const [password, setPassword] = useState('');
-  const [rememberMe, setRememberMe] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
-  const [notFoundAccount, setNotFoundAccount] = useState(false);
+  const [rememberMe, setRememberMe] = useState(true);
+  const [showPwd, setShowPwd] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState(
+    searchParams.get('expired') ? 'Your session expired. Please log in again.' : ''
+  );
+  const [notRegistered, setNotRegistered] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
-    setNotFoundAccount(false);
+    setNotRegistered(false);
 
     if (!email.trim() || !password) {
       setErrorMsg('Please enter both your email address and password.');
@@ -42,21 +36,16 @@ const LoginPage = () => {
 
     setLoading(true);
     try {
-      const res = await api.post('/auth/login', {
-        email: email.trim().toLowerCase(),
-        password,
-        rememberMe,
-      });
-
-      loginSuccess(res.data.token, res.data.user);
-      toast.success(`Welcome back, ${res.data.user.fullName}!`);
-      navigate(ROLE_REDIRECT[res.data.user.role] || '/');
+      const loggedInUser = await login({ email: email.trim().toLowerCase(), password, rememberMe });
+      showToast(`Welcome back, ${loggedInUser.fullName}!`, 'success');
+      const target = location.state?.from || getRoleHomePath(loggedInUser.role);
+      navigate(target, { replace: true });
     } catch (err) {
-      const status = err.response?.status;
-      const msg = err.response?.data?.message || 'Unable to log in. Please try again.';
+      const code = err?.response?.data?.code;
+      const msg = err?.response?.data?.message || 'Unable to log in.';
       setErrorMsg(msg);
-      if (status === 404 || msg.toLowerCase().includes('sign up first')) {
-        setNotFoundAccount(true);
+      if (code === 'ACCOUNT_NOT_FOUND') {
+        setNotRegistered(true);
       }
     } finally {
       setLoading(false);
@@ -64,40 +53,29 @@ const LoginPage = () => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-ivory-100">
-      <PublicNavbar />
-      <main className="flex-1 flex items-center justify-center px-4 py-12">
+    <div className="min-h-screen flex flex-col bg-[#FAF7F2]">
+      <Navbar />
+      <div className="flex-1 flex items-center justify-center px-4 py-12">
         <Card className="w-full max-w-md">
           <div className="text-center mb-6">
-            <div className="w-12 h-12 rounded-2xl navy-gradient text-gold-400 flex items-center justify-center mx-auto mb-3 shadow-premium">
-              <GraduationCap className="w-6 h-6" />
+            <div className="w-12 h-12 rounded-2xl cb-navy-gradient text-[#DFB94A] flex items-center justify-center mx-auto mb-3">
+              <LogIn className="w-6 h-6" />
             </div>
-            <h1 className="font-serif text-2xl font-bold text-navy-900">Welcome Back</h1>
-            <p className="text-sm text-charcoal-500 mt-1">
-              Sign in to access your CareerBridge dashboard
+            <h1 className="text-2xl sm:text-3xl font-bold text-[#0B1D3A]">Welcome Back</h1>
+            <p className="text-sm text-slate-600 mt-1">
+              Log in to access your CareerBridge portal
             </p>
           </div>
 
-          {location.state?.justRegistered && (
-            <AlertMessage
-              type="success"
-              message="Registration successful! Please log in with your registered email and password."
-              className="mb-4"
-            />
-          )}
-
           {errorMsg && (
-            <div className="mb-4 space-y-2.5">
-              <AlertMessage type="error" message={errorMsg} />
-              {notFoundAccount && (
-                <Button
-                  variant="gold"
-                  size="sm"
-                  className="w-full"
-                  onClick={() => navigate('/signup')}
-                >
-                  Create Account
-                </Button>
+            <div className="mb-4 space-y-2">
+              <ErrorAlert message={errorMsg} />
+              {notRegistered && (
+                <Link to="/register" className="block">
+                  <Button variant="gold" size="sm" className="w-full">
+                    Create Account
+                  </Button>
+                </Link>
               )}
             </div>
           )}
@@ -106,66 +84,62 @@ const LoginPage = () => {
             <Input
               label="Email Address"
               type="email"
-              icon={Mail}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
               required
             />
 
-            <Input
-              label="Password"
-              type={showPassword ? 'text' : 'password'}
-              icon={Lock}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter your password"
-              rightElement={
+            <div>
+              <label className="block text-sm font-medium text-[#0B1D3A] mb-1.5">Password</label>
+              <div className="relative">
+                <input
+                  type={showPwd ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter your password"
+                  required
+                  className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-[#E2D9C8] bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#C59B27]/50"
+                />
                 <button
                   type="button"
-                  onClick={() => setShowPassword((p) => !p)}
-                  className="text-charcoal-500 hover:text-navy-900"
+                  onClick={() => setShowPwd(!showPwd)}
+                  className="absolute right-3 top-2.5 text-slate-400 hover:text-[#0B1D3A]"
                   aria-label="Toggle password visibility"
                 >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  {showPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
-              }
-              required
-            />
+              </div>
+            </div>
 
             <div className="flex items-center justify-between text-sm">
-              <label className="flex items-center gap-2 text-charcoal-700 cursor-pointer">
+              <label className="flex items-center gap-2 text-slate-600 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={rememberMe}
                   onChange={(e) => setRememberMe(e.target.checked)}
-                  className="rounded border-ivory-300 text-navy-900 focus:ring-gold-400"
+                  className="rounded border-slate-300"
                 />
-                <span>Remember me</span>
+                Remember me
               </label>
-              <Link
-                to="/forgot-password"
-                className="font-medium text-navy-900 hover:text-gold-600"
-              >
+              <Link to="/forgot-password" className="font-semibold text-[#946F0E] hover:underline">
                 Forgot password?
               </Link>
             </div>
 
             <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
-              Sign In
+              Log In
             </Button>
           </form>
 
-          <div className="mt-6 pt-5 border-t border-ivory-200 text-center space-y-2">
-            <p className="text-sm text-charcoal-600">New to CareerBridge?</p>
-            <Button variant="outline" className="w-full" onClick={() => navigate('/signup')}>
+          <p className="text-center text-sm text-slate-600 mt-6">
+            New to CareerBridge?{' '}
+            <Link to="/register" className="font-semibold text-[#946F0E] hover:underline">
               Create Account
-            </Button>
-          </div>
+            </Link>
+          </p>
         </Card>
-      </main>
+      </div>
     </div>
   );
-};
-
-export default LoginPage;
+}

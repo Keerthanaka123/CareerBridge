@@ -20,31 +20,40 @@ const lessonSchema = new mongoose.Schema(
     },
     explanation: {
       type: String,
-      required: [true, 'Detailed explanation is required'],
+      required: [true, 'Lesson explanation is required'],
     },
     examples: [
       {
         title: { type: String, trim: true },
-        content: { type: String },
-        code: { type: String },
+        problem: { type: String },
+        solution: { type: String },
+        codeSnippet: { type: String },
       },
     ],
-    formulas: [{ type: String, trim: true }],
+    formulas: [
+      {
+        name: { type: String, trim: true },
+        formula: { type: String, trim: true },
+        note: { type: String, trim: true },
+      },
+    ],
     importantPoints: [{ type: String, trim: true }],
     summary: {
       type: String,
       default: '',
     },
-    practiceQuestions: [
-      {
-        prompt: { type: String, required: true },
-        answer: { type: String, required: true },
-        explanation: { type: String, default: '' },
-      },
-    ],
-    images: [{ type: String }],
+    imageUrl: {
+      type: String,
+      default: '',
+    },
+    estimatedMinutes: {
+      type: Number,
+      default: 15,
+    },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+  }
 );
 
 lessonSchema.index({ module: 1, order: 1 });

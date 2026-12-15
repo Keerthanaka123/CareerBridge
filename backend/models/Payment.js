@@ -7,15 +7,13 @@ const paymentSchema = new mongoose.Schema(
       ref: 'User',
       index: true,
     },
-    customerName: { type: String, trim: true, default: '' },
-    customerEmail: { type: String, trim: true, default: '' },
-    customerPhone: { type: String, trim: true, default: '' },
-    purpose: {
+    paymentType: {
       type: String,
       enum: [
+        'mentor_booking',
         'premium_module',
         'premium_test',
-        'mentor_service',
+        'premium_pass',
         'resume_review',
         'mock_interview',
         'career_guidance',
@@ -26,18 +24,13 @@ const paymentSchema = new mongoose.Schema(
     },
     referenceId: {
       type: mongoose.Schema.Types.ObjectId,
-    },
-    referenceModel: {
-      type: String,
-      enum: ['Module', 'Test', 'Booking', 'Donation', 'None'],
-      default: 'None',
+      index: true,
     },
     description: {
       type: String,
       required: true,
-      trim: true,
     },
-    baseAmount: {
+    amount: {
       type: Number,
       required: true,
       min: 1,
@@ -45,7 +38,6 @@ const paymentSchema = new mongoose.Schema(
     platformFee: {
       type: Number,
       default: 0,
-      min: 0,
     },
     totalAmount: {
       type: Number,
@@ -58,29 +50,40 @@ const paymentSchema = new mongoose.Schema(
     },
     provider: {
       type: String,
-      enum: ['razorpay'],
       default: 'razorpay',
     },
     razorpayOrderId: {
       type: String,
       unique: true,
       sparse: true,
+      index: true,
     },
     razorpayPaymentId: {
       type: String,
+      unique: true,
       sparse: true,
+      index: true,
     },
     razorpaySignature: {
       type: String,
     },
-    idempotencyKey: {
+    qrCodeId: {
+      type: String,
+    },
+    qrImageUrl: {
+      type: String,
+    },
+    qrExpiresAt: {
+      type: Date,
+    },
+    receiptNumber: {
       type: String,
       unique: true,
-      sparse: true,
+      required: true,
     },
     status: {
       type: String,
-      enum: ['created', 'paid', 'failed', 'cancelled', 'expired'],
+      enum: ['created', 'pending', 'paid', 'failed', 'cancelled', 'expired'],
       default: 'created',
       index: true,
     },
@@ -88,16 +91,17 @@ const paymentSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
-    receiptNumber: {
-      type: String,
-      required: true,
-      unique: true,
+    metadata: {
+      type: mongoose.Schema.Types.Mixed,
+      default: {},
     },
-    paidAt: {
+    verifiedAt: {
       type: Date,
     },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+  }
 );
 
 module.exports = mongoose.model('Payment', paymentSchema);

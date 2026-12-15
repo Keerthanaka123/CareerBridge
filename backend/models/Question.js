@@ -15,8 +15,14 @@ const questionSchema = new mongoose.Schema(
     },
     topic: {
       type: String,
-      required: [true, 'Topic is required'],
+      required: true,
       trim: true,
+      index: true,
+    },
+    difficulty: {
+      type: String,
+      enum: ['Easy', 'Medium', 'Hard'],
+      default: 'Easy',
       index: true,
     },
     questionText: {
@@ -26,11 +32,11 @@ const questionSchema = new mongoose.Schema(
     },
     options: {
       type: [String],
+      required: true,
       validate: {
         validator: (arr) => Array.isArray(arr) && arr.length >= 2 && arr.length <= 6,
         message: 'A question must have between 2 and 6 options',
       },
-      required: true,
     },
     correctOptionIndex: {
       type: Number,
@@ -42,23 +48,22 @@ const questionSchema = new mongoose.Schema(
       required: [true, 'Explanation is required'],
       trim: true,
     },
-    difficulty: {
-      type: String,
-      enum: ['Easy', 'Medium', 'Hard'],
-      default: 'Medium',
-      index: true,
-    },
     marks: {
       type: Number,
       default: 1,
       min: 1,
     },
+    tags: [{ type: String, trim: true }],
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
     },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+  }
 );
+
+questionSchema.index({ category: 1, topic: 1, difficulty: 1 });
 
 module.exports = mongoose.model('Question', questionSchema);

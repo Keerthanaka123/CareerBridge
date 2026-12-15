@@ -8,15 +8,15 @@ const userSchema = new mongoose.Schema(
       required: [true, 'Full name is required'],
       trim: true,
       minlength: [3, 'Full name must be at least 3 characters'],
-      maxlength: [50, 'Full name cannot exceed 50 characters'],
+      maxlength: [50, 'Full name must not exceed 50 characters'],
     },
     email: {
       type: String,
-      required: [true, 'Email is required'],
+      required: [true, 'Email address is required'],
       unique: true,
       trim: true,
       lowercase: true,
-      match: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'Please provide a valid email address'],
+      index: true,
     },
     phone: {
       type: String,
@@ -36,10 +36,6 @@ const userSchema = new mongoose.Schema(
       default: 'student',
       index: true,
     },
-    avatar: {
-      type: String,
-      default: '',
-    },
     isActive: {
       type: Boolean,
       default: true,
@@ -47,16 +43,24 @@ const userSchema = new mongoose.Schema(
     },
     isPhoneVerified: {
       type: Boolean,
-      default: true, // Validated on signup; can be extended with OTP flow
+      default: true,
     },
-    termsAccepted: {
+    isEmailVerified: {
       type: Boolean,
-      required: [true, 'Terms and conditions must be accepted'],
+      default: true,
+    },
+    acceptedTermsAt: {
+      type: Date,
+      required: true,
     },
     notificationPreferences: {
-      emailNotifications: { type: Boolean, default: true },
-      smsNotifications: { type: Boolean, default: true },
-      promotionalConsent: { type: Boolean, default: false },
+      emailTransactional: { type: Boolean, default: true },
+      smsTransactional: { type: Boolean, default: true },
+      promotionalOptIn: { type: Boolean, default: false },
+    },
+    avatarUrl: {
+      type: String,
+      default: '',
     },
     resetPasswordToken: {
       type: String,
@@ -70,17 +74,19 @@ const userSchema = new mongoose.Schema(
       type: Date,
     },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+  }
 );
 
-userSchema.pre('save', async function hashPassword(next) {
+userSchema.pre('save', async function (next) {
   if (!this.isModified('password')) return next();
   const salt = await bcrypt.genSalt(12);
   this.password = await bcrypt.hash(this.password, salt);
   next();
 });
 
-userSchema.methods.comparePassword = async function comparePassword(candidatePassword) {
+userSchema.methods.comparePassword = async function (candidatePassword) {
   return bcrypt.compare(candidatePassword, this.password);
 };
 

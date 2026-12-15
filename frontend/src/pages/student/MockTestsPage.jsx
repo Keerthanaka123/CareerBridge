@@ -1,231 +1,485 @@
-import React, { useEffect, useState } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ClipboardCheck, Clock, Lock, Award, Play } from 'lucide-react';
+import {
+  Clock,
+  Flag,
+  ChevronLeft,
+  ChevronRight,
+  CheckCircle2,
+  Lock,
+  Play,
+  Award,
+} from 'lucide-react';
 import DashboardLayout from '../../components/layout/DashboardLayout';
-import PublicNavbar from '../../components/layout/PublicNavbar';
-import Footer from '../../components/layout/Footer';
-import Card from '../../components/common/Card';
-import Button from '../../components/common/Button';
-import Badge from '../../components/common/Badge';
-import LoadingSpinner from '../../components/common/LoadingSpinner';
+import Navbar from '../../components/layout/Navbar';
+import {
+  Card,
+  Badge,
+  Button,
+  Modal,
+  ProgressBar,
+  LoadingSpinner,
+  EmptyState,
+} from '../../components/common/UI';
 import api from '../../services/api';
-import { useAuth } from '../../hooks/useAuth';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 
-const TEST_TYPES = [
-  'All',
-  'Aptitude',
-  'Technical',
-  'Programming',
-  'Logical Reasoning',
-  'Full-Length Placement',
-];
+function Wrapper({ title, children }) {
+  const { user } = useAuth();
+  if (user) return <DashboardLayout title={title}>{children}</DashboardLayout>;
+  return (
+    <div className="min-h-screen flex flex-col bg-[#FAF7F2]">
+      <Navbar />
+      <main className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8">{children}</main>
+    </div>
+  );
+}
 
-const MockTestsPage = ({ publicMode = false }) => {
-  const { isAuthenticated, user } = useAuth();
+export default function MockTestsPage() {
+  const { user } = useAuth();
+  const { showToast } = useToast();
   const navigate = useNavigate();
-  const toast = useToast();
 
   const [tests, setTests] = useState([]);
-  const [attempts, setAttempts] = useState([]);
-  const [selectedType, setSelectedType] = useState('All');
+  const [selectedType, setSelectedType] = useState('');
   const [loading, setLoading] = useState(true);
 
-  const loadTests = async () => {
+  // Active exam runner state
+  const [session, setSession] = useState(null);
+  const [currentIdx, setCurrentIdx] = useState(0);
+  const [answers, setAnswers] = useState({});
+  const [flagged, setFlagged] = useState({});
+  const [secondsLeft, setSecondsLeft] = useState(0);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [result, setResult] = useState(null);
+  const timerRef = useRef(null);
+
+  const loadTests = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.get('/tests', { params: { type: selectedType } });
-      setTests(res.data.tests || []);
-      if (isAuthenticated && user?.role === 'student') {
-        const attRes = await api.get('/tests/attempts');
-        setAttempts(attRes.data.attempts || []);
-      }
-    } catch {
-      // ignore
+      const { data } = await api.get('/tests', {
+        params: selectedType ? { type: selectedType } : {},
+      });
+      setTests(data.tests || []);
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedType]);
 
   useEffect(() => {
     loadTests();
-  }, [selectedType, isAuthenticated, user?.role]);
+  }, [loadTests]);
 
-  const handleStartOrUnlock = async (test) => {
-    if (!isAuthenticated) {
-      toast.info('Please log in as a Student to take mock tests.');
+  const handleSubmitTest = useCallback(
+    async (isAutoSubmit = false) => {
+      if (!session || submitting) return;
+      clearInterval(timerRef.current);
+      setSubmitting(true);
+      setConfirmOpen(false);
+      try {
+        const payload = {
+          isAutoSubmit,
+          answers: session.test.questions.map((q) => ({
+            questionId: q._id,
+            selectedOptionIndex: answers[q._id] ?? -1,
+            markedForReview: Boolean(flagged[q._id]),
+          })),
+        };
+        const { data } = await api.post(`/tests/attempts/${session.attemptId}/submit`, payload);
+        setResult(data.attempt);
+        setSession(null);
+        showToast(
+          isAutoSubmit ? 'Time expired — test auto-submitted.' : 'Mock test submitted!',
+          'success'
+        );
+        loadTests();
+      } catch (err) {
+        showToast(err?.response?.data?.message || 'Submission failed.', 'error');
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [session, submitting, answers, flagged, showToast, loadTests]
+  );
+
+  // Countdown timer effect with auto-submit
+  useEffect(() => {
+    if (!session) return undefined;
+    timerRef.current = setInterval(() => {
+      setSecondsLeft((prev) => {
+        if (prev <= 1) {
+          clearInterval(timerRef.current);
+          handleSubmitTest(true);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timerRef.current);
+  }, [session, handleSubmitTest]);
+
+  const startTest = async (test) => {
+    if (!user) {
+      showToast('Please log in to start a timed Mock Test.', 'info');
       navigate('/login');
       return;
     }
-    if (test.hasAccess) {
-      navigate(`/student/tests/${test._id}/run`);
+    if (!test.hasAccess) {
+      navigate(`/student/payments?type=premium_test&ref=${test._id}`);
       return;
     }
-
     try {
-      const orderRes = await api.post('/payments/create-order', {
-        purpose: 'premium_test',
-        referenceId: test._id,
-        idempotencyKey: `test-${test._id}-${user?.id}-${Date.now()}`,
-      });
-      const { keyId, order, payment } = orderRes.data;
-      if (!window.Razorpay) {
-        toast.error('Razorpay Checkout failed to load.');
-        return;
-      }
-      const rzp = new window.Razorpay({
-        key: keyId,
-        amount: order.amount,
-        currency: order.currency,
-        name: 'CareerBridge',
-        description: `Unlock Mock Test: ${test.title}`,
-        order_id: order.id,
-        prefill: { name: user?.fullName, email: user?.email, contact: user?.phone },
-        theme: { color: '#0B1D3A' },
-        handler: async (response) => {
-          await api.post('/payments/verify', response);
-          toast.success('Mock test unlocked!');
-          loadTests();
-        },
-        modal: {
-          ondismiss: async () => {
-            await api.post('/payments/cancel', { paymentId: payment._id, status: 'cancelled' });
-          },
-        },
-      });
-      rzp.open();
+      const { data } = await api.post(`/tests/${test._id}/start`);
+      setSession(data);
+      setAnswers({});
+      setFlagged({});
+      setCurrentIdx(0);
+      setResult(null);
+      setSecondsLeft(data.test.durationMinutes * 60);
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Unable to initiate payment.');
+      showToast(err?.response?.data?.message || 'Could not start mock test.', 'error');
     }
   };
 
-  const body = (
-    <div className="space-y-6">
-      <div className="flex flex-wrap gap-2">
-        {TEST_TYPES.map((t) => (
-          <button
-            key={t}
-            onClick={() => setSelectedType(t)}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all ${
-              selectedType === t
-                ? 'bg-navy-900 text-gold-400 border-navy-900'
-                : 'bg-white text-navy-900 border-ivory-300'
-            }`}
-          >
-            {t}
-          </button>
-        ))}
-      </div>
+  const viewPastResult = async (attemptId) => {
+    try {
+      const { data } = await api.get(`/tests/attempts/${attemptId}`);
+      setResult(data.attempt);
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Could not load result.', 'error');
+    }
+  };
 
-      {loading ? (
-        <LoadingSpinner label="Loading placement mock tests..." />
-      ) : (
-        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {tests.map((test) => (
-            <Card key={test._id} hover className="flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-3">
-                  <Badge tone="navy">{test.type}</Badge>
-                  {test.isPremium && !test.hasAccess ? (
-                    <Badge tone="gold">
-                      <Lock className="w-3 h-3" /> ₹{test.price}
-                    </Badge>
-                  ) : (
-                    <Badge tone="green">{test.isPremium ? 'Unlocked' : 'Free'}</Badge>
-                  )}
-                </div>
-                <h3 className="text-lg font-bold text-navy-900">{test.title}</h3>
-                <p className="text-sm text-charcoal-500 mt-1.5 mb-4">{test.description}</p>
-              </div>
+  const formatTimer = (secs) => {
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
 
-              <div className="pt-3 border-t border-ivory-200 space-y-3">
-                <div className="flex items-center justify-between text-xs text-charcoal-600">
-                  <span className="inline-flex items-center gap-1">
-                    <ClipboardCheck className="w-3.5 h-3.5 text-navy-800" /> {test.questionCount} Questions
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5 text-gold-600" /> {test.durationMinutes} mins
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <Award className="w-3.5 h-3.5 text-emerald-600" /> {test.totalMarks} Marks
-                  </span>
-                </div>
-                <Button
-                  variant={test.hasAccess ? 'primary' : 'gold'}
-                  size="sm"
-                  className="w-full"
-                  onClick={() => handleStartOrUnlock(test)}
-                >
-                  {test.hasAccess ? (
-                    <>
-                      <Play className="w-4 h-4" /> Start Mock Test
-                    </>
-                  ) : (
-                    <>
-                      <Lock className="w-4 h-4" /> Unlock for ₹{test.price}
-                    </>
-                  )}
-                </Button>
-              </div>
-            </Card>
-          ))}
-        </div>
-      )}
-
-      {isAuthenticated && attempts.length > 0 && (
-        <Card>
-          <h2 className="text-lg font-bold text-navy-900 mb-4">Your Past Mock Test Attempts</h2>
-          <div className="space-y-3">
-            {attempts.map((a) => (
-              <div
-                key={a._id}
-                className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-ivory-50 border border-ivory-200 text-sm"
-              >
-                <div>
-                  <p className="font-bold text-navy-900">{a.test?.title || 'Mock Test'}</p>
-                  <p className="text-xs text-charcoal-500">
-                    {new Date(a.createdAt).toLocaleString('en-IN')} · Time taken: {a.timeTakenSeconds}s
-                  </p>
-                </div>
-                <div className="flex items-center gap-3">
-                  <Badge tone={a.accuracy >= 60 ? 'green' : 'amber'}>
-                    Score: {a.totalScore}/{a.maxScore} ({a.accuracy}%)
-                  </Badge>
-                </div>
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
-    </div>
-  );
-
-  if (publicMode || !isAuthenticated || user?.role !== 'student') {
+  if (loading) {
     return (
-      <div className="min-h-screen flex flex-col bg-ivory-100">
-        <PublicNavbar />
-        <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-10">
-          <div className="mb-8">
-            <h1 className="font-serif text-3xl font-bold text-navy-900">Placement Mock Tests & Assessments</h1>
-            <p className="text-charcoal-600 mt-1">
-              Timed placement simulations with server-side evaluation and topic-wise diagnostics.
-            </p>
-          </div>
-          {body}
-        </main>
-        <Footer />
-      </div>
+      <Wrapper title="Mock Tests">
+        <LoadingSpinner />
+      </Wrapper>
     );
   }
 
-  return (
-    <DashboardLayout
-      title="Mock Tests & Assessments"
-      subtitle="Placement-style timed exams with automated topic-wise diagnostics"
-    >
-      {body}
-    </DashboardLayout>
-  );
-};
+  // ACTIVE EXAM RUNNER VIEW
+  if (session) {
+    const questions = session.test.questions;
+    const currentQ = questions[currentIdx];
+    return (
+      <Wrapper title={session.test.title}>
+        <div className="grid lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-8 space-y-5">
+            <Card className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-xs text-slate-500">
+                  Question {currentIdx + 1} of {questions.length} • {currentQ.topic}
+                </p>
+                <h2 className="font-bold text-[#0B1D3A]">{session.test.title}</h2>
+              </div>
+              <div
+                className={`px-4 py-2 rounded-xl font-mono font-bold text-base flex items-center gap-2 ${
+                  secondsLeft <= 60 ? 'bg-rose-100 text-rose-700' : 'bg-[#0B1D3A] text-[#DFB94A]'
+                }`}
+              >
+                <Clock className="w-4 h-4" />
+                {formatTimer(secondsLeft)}
+              </div>
+            </Card>
 
-export default MockTestsPage;
+            <Card className="space-y-4">
+              <div className="flex items-center justify-between">
+                <Badge tone="navy">{currentQ.difficulty}</Badge>
+                <button
+                  type="button"
+                  onClick={() => setFlagged({ ...flagged, [currentQ._id]: !flagged[currentQ._id] })}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+                    flagged[currentQ._id]
+                      ? 'bg-amber-100 text-amber-800'
+                      : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  <Flag className="w-3.5 h-3.5" />
+                  {flagged[currentQ._id] ? 'Marked for Review' : 'Mark for Review'}
+                </button>
+              </div>
+
+              <p className="text-base font-semibold text-[#0B1D3A] leading-relaxed">
+                {currentQ.questionText}
+              </p>
+
+              <div className="space-y-2.5">
+                {currentQ.options.map((opt, oIdx) => (
+                  <button
+                    key={oIdx}
+                    type="button"
+                    onClick={() => setAnswers({ ...answers, [currentQ._id]: oIdx })}
+                    className={`w-full p-3.5 rounded-xl border text-left text-sm transition cursor-pointer ${
+                      answers[currentQ._id] === oIdx
+                        ? 'bg-[#0B1D3A] text-white border-[#0B1D3A]'
+                        : 'bg-white border-[#E2D9C8] hover:border-[#C59B27]'
+                    }`}
+                  >
+                    <span className="font-bold mr-2">{String.fromCharCode(65 + oIdx)}.</span>
+                    {opt}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center justify-between pt-4 border-t border-[#E8DFD0]">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={currentIdx === 0}
+                  onClick={() => setCurrentIdx((i) => Math.max(0, i - 1))}
+                >
+                  <ChevronLeft className="w-4 h-4" /> Previous
+                </Button>
+                {currentIdx < questions.length - 1 ? (
+                  <Button size="sm" onClick={() => setCurrentIdx((i) => i + 1)}>
+                    Next <ChevronRight className="w-4 h-4" />
+                  </Button>
+                ) : (
+                  <Button variant="gold" size="sm" onClick={() => setConfirmOpen(true)}>
+                    Finish & Submit
+                  </Button>
+                )}
+              </div>
+            </Card>
+          </div>
+
+          {/* Question Navigator */}
+          <div className="lg:col-span-4 space-y-4">
+            <Card className="space-y-4">
+              <h3 className="font-bold text-[#0B1D3A]">Question Navigator</h3>
+              <div className="grid grid-cols-5 gap-2">
+                {questions.map((q, idx) => {
+                  const isAnswered = answers[q._id] !== undefined && answers[q._id] !== -1;
+                  const isFlagged = flagged[q._id];
+                  return (
+                    <button
+                      key={q._id}
+                      onClick={() => setCurrentIdx(idx)}
+                      className={`h-10 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                        idx === currentIdx ? 'ring-2 ring-[#C59B27]' : ''
+                      } ${
+                        isFlagged
+                          ? 'bg-amber-100 border-amber-400 text-amber-900'
+                          : isAnswered
+                          ? 'bg-emerald-600 border-emerald-600 text-white'
+                          : 'bg-white border-[#E2D9C8] text-slate-600'
+                      }`}
+                    >
+                      {idx + 1}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="text-xs text-slate-600 space-y-1 pt-2 border-t border-[#E8DFD0]">
+                <p>Answered: {Object.keys(answers).length} / {questions.length}</p>
+                <p>Marked for Review: {Object.values(flagged).filter(Boolean).length}</p>
+              </div>
+              <Button variant="gold" className="w-full" onClick={() => setConfirmOpen(true)}>
+                Submit Mock Test
+              </Button>
+            </Card>
+          </div>
+        </div>
+
+        <Modal isOpen={confirmOpen} onClose={() => setConfirmOpen(false)} title="Confirm Test Submission">
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600">
+              You have answered <strong>{Object.keys(answers).length}</strong> out of{' '}
+              <strong>{questions.length}</strong> questions. Once submitted, answers cannot be edited.
+            </p>
+            <div className="flex justify-end gap-3">
+              <Button variant="outline" onClick={() => setConfirmOpen(false)}>
+                Review Answers
+              </Button>
+              <Button variant="gold" loading={submitting} onClick={() => handleSubmitTest(false)}>
+                Confirm Submit
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      </Wrapper>
+    );
+  }
+
+  // RESULT REPORT VIEW
+  if (result) {
+    return (
+      <Wrapper title="Mock Test Result">
+        <div className="max-w-4xl mx-auto space-y-6">
+          <Card className="cb-navy-gradient text-white">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <Badge tone="gold">{result.test?.type || 'Assessment Report'}</Badge>
+                <h2 className="text-2xl font-bold mt-2">{result.test?.title}</h2>
+                <p className="text-xs text-slate-300 mt-1">
+                  Time Taken: {Math.floor(result.timeTakenSeconds / 60)}m {result.timeTakenSeconds % 60}s
+                </p>
+              </div>
+              <div className="text-left sm:text-right">
+                <p className="text-3xl font-bold text-[#DFB94A]">
+                  {result.totalScore} / {result.maxScore}
+                </p>
+                <p className="text-sm text-slate-200">{result.accuracyPercent}% Accuracy</p>
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-3 mt-6 pt-5 border-t border-white/10 text-center text-sm">
+              <div className="p-3 rounded-xl bg-white/10">
+                <p className="text-emerald-300 font-bold text-lg">{result.correctCount}</p>
+                <p className="text-xs text-slate-300">Correct</p>
+              </div>
+              <div className="p-3 rounded-xl bg-white/10">
+                <p className="text-rose-300 font-bold text-lg">{result.incorrectCount}</p>
+                <p className="text-xs text-slate-300">Incorrect</p>
+              </div>
+              <div className="p-3 rounded-xl bg-white/10">
+                <p className="text-amber-300 font-bold text-lg">{result.unansweredCount}</p>
+                <p className="text-xs text-slate-300">Unanswered</p>
+              </div>
+            </div>
+          </Card>
+
+          <div className="grid md:grid-cols-2 gap-6">
+            <Card className="space-y-3">
+              <h3 className="font-bold text-[#0B1D3A]">Topic-Wise Performance</h3>
+              {(result.topicBreakdown || []).map((tb, idx) => (
+                <ProgressBar
+                  key={idx}
+                  value={tb.accuracyPercent}
+                  label={`${tb.topic} (${tb.correct}/${tb.total})`}
+                />
+              ))}
+            </Card>
+            <Card className="space-y-3">
+              <h3 className="font-bold text-[#0B1D3A] flex items-center gap-2">
+                <Award className="w-5 h-5 text-[#C59B27]" /> Improvement Suggestions
+              </h3>
+              <ul className="space-y-2 text-sm text-slate-700 list-disc pl-5">
+                {(result.improvementSuggestions || []).map((s, idx) => (
+                  <li key={idx}>{s}</li>
+                ))}
+              </ul>
+              <Button variant="outline" size="sm" onClick={() => setResult(null)}>
+                Back to All Mock Tests
+              </Button>
+            </Card>
+          </div>
+
+          <div className="space-y-3">
+            <h3 className="font-bold text-[#0B1D3A]">Question Solutions</h3>
+            {(result.answers || []).map((ans, idx) => (
+              <Card key={idx} className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-500">
+                    Q{idx + 1} • {ans.question?.topic}
+                  </span>
+                  <Badge tone={ans.isCorrect ? 'green' : 'red'}>
+                    {ans.isCorrect ? 'Correct' : ans.selectedOptionIndex === -1 ? 'Skipped' : 'Incorrect'}
+                  </Badge>
+                </div>
+                <p className="font-semibold text-sm text-[#0B1D3A]">{ans.question?.questionText}</p>
+                <p className="text-xs text-emerald-800">
+                  <strong>Correct Answer:</strong>{' '}
+                  {ans.question?.options?.[ans.question?.correctOptionIndex]}
+                </p>
+                <p className="text-xs text-slate-600 bg-[#FAF7F2] p-2.5 rounded-lg">
+                  {ans.question?.explanation}
+                </p>
+              </Card>
+            ))}
+          </div>
+        </div>
+      </Wrapper>
+    );
+  }
+
+  // MOCK TEST CATALOG VIEW
+  return (
+    <Wrapper title="Mock Tests & Assessments">
+      <div className="space-y-6">
+        <div className="flex flex-wrap gap-2">
+          {[
+            '',
+            'Aptitude Test',
+            'Technical Test',
+            'Programming Assessment',
+            'Logical Reasoning Test',
+            'Full-Length Placement Test',
+          ].map((type) => (
+            <button
+              key={type || 'all'}
+              onClick={() => setSelectedType(type)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
+                selectedType === type
+                  ? 'bg-[#0B1D3A] text-white'
+                  : 'bg-white border border-[#E8DFD0] text-slate-700'
+              }`}
+            >
+              {type || 'All Tests'}
+            </button>
+          ))}
+        </div>
+
+        {tests.length === 0 ? (
+          <EmptyState title="No mock tests available" />
+        ) : (
+          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {tests.map((t) => (
+              <Card key={t._id} hover className="flex flex-col justify-between space-y-4">
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <Badge tone="navy">{t.type}</Badge>
+                    <Badge tone={t.isPremium ? 'gold' : 'green'}>
+                      {t.isPremium ? (t.hasAccess ? 'Unlocked' : `Premium ₹${t.price}`) : 'Free'}
+                    </Badge>
+                  </div>
+                  <h3 className="text-lg font-bold text-[#0B1D3A]">{t.title}</h3>
+                  <p className="text-sm text-slate-600 mt-2">{t.description}</p>
+                  <div className="mt-4 flex items-center gap-4 text-xs text-slate-500">
+                    <span>{t.questionCount} questions</span>
+                    <span>{t.durationMinutes} mins</span>
+                    <span>{t.totalMarks} marks</span>
+                  </div>
+                </div>
+
+                <div className="space-y-2 pt-3 border-t border-[#F4EFE6]">
+                  <Button
+                    variant={t.hasAccess ? 'primary' : 'gold'}
+                    className="w-full"
+                    onClick={() => startTest(t)}
+                  >
+                    {t.hasAccess ? (
+                      <>
+                        <Play className="w-4 h-4" /> Start Mock Test
+                      </>
+                    ) : (
+                      <>
+                        <Lock className="w-4 h-4" /> Unlock Test (₹{t.price})
+                      </>
+                    )}
+                  </Button>
+                  {t.userAttempts?.length > 0 && (
+                    <button
+                      onClick={() => viewPastResult(t.userAttempts[0]._id)}
+                      className="w-full text-xs font-semibold text-[#946F0E] hover:underline py-1 cursor-pointer"
+                    >
+                      View Latest Result ({t.userAttempts[0].accuracyPercent}%) →
+                    </button>
+                  )}
+                </div>
+              </Card>
+            ))}
+          </div>
+        )}
+      </div>
+    </Wrapper>
+  );
+}

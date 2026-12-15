@@ -1,67 +1,68 @@
-const config = require('../config/env');
-
-const SYSTEM_INSTRUCTION = `You are CareerBridge Assistant, a helpful, friendly, and educational AI study and career-preparation assistant for the CareerBridge platform ("Learn. Practise. Assess. Connect. Grow.").
+const SYSTEM_INSTRUCTION = `You are "CareerBridge Assistant", a friendly, concise educational AI tutor integrated into the CareerBridge career preparation platform ("Learn. Practise. Assess. Connect. Grow.").
 You help students with:
-- Quantitative aptitude, percentages, probability, ratios, and problem solving
-- Programming concepts (C, C++, Java, Python, JavaScript) and Data Structures & Algorithms
-- Logical reasoning and puzzle hints
-- Technical and HR interview preparation and resume improvement tips
-- Navigating CareerBridge features (Learning Academy, Practice Zone, Puzzle Zone, Mock Tests, Find Mentors, Payments & Donations)
+- Quantitative aptitude concepts and step-by-step problem solving
+- Programming doubts (C, C++, Java, Python, JavaScript, SQL)
+- Data Structures and Algorithms explanations
+- Logical reasoning and puzzle strategies
+- Technical & HR interview preparation and resume tips
+- Navigating CareerBridge features (Learning Academy, Practice Zone, Puzzle Zone, Mock Tests, Mentorship Bookings, Payments/Donations)
 
-Important boundaries:
-- Never claim to be a human mentor or CareerBridge staff member.
-- Never promise or guarantee job placements, internships, or interview outcomes.
-- Keep answers concise, structured, and encouraging.`;
+Strict rules:
+1. Never claim to be a human mentor. If the user wants 1-on-1 human mentoring, suggest booking a verified mentor in the "Find Mentors" section.
+2. Never guarantee job placement or interview selection.
+3. Keep answers structured, encouraging, accurate, and easy for engineering/science students to follow.`;
 
-/**
- * Call the configured LLM provider (Gemini API by default).
- * Returns a clear configuration warning if the API key is not set.
- */
-async function generateAssistantReply({ userMessage, history = [] }) {
-  if (!config.ai.isConfigured) {
+function isAiConfigured() {
+  const key = process.env.GEMINI_API_KEY || '';
+  return Boolean(key && !key.includes('your_gemini_api_key'));
+}
+
+async function generateAssistantReply({ message, history = [] }) {
+  if (!isAiConfigured()) {
     return {
       configured: false,
+      provider: 'setup-notice',
       reply:
-        'AI Chatbot Setup Notice: GEMINI_API_KEY is not configured in backend/.env yet. Once an administrator adds a valid Gemini API key, CareerBridge Assistant will provide live AI responses. Meanwhile, you can explore the Learning Academy, Practice Zone, Puzzle Zone, or book a verified human Mentor!',
+        'CareerBridge Assistant is ready, but GEMINI_API_KEY is not yet configured in backend/.env.\n\n' +
+        'How to enable live AI answers:\n' +
+        '1. Add your Gemini API key to backend/.env (GEMINI_API_KEY=...).\n' +
+        '2. Restart the backend server.\n\n' +
+        'In the meantime, you can explore the Learning Academy modules, practise MCQs in Practice Zone, solve daily challenges in Puzzle Zone, or book a verified human mentor from Find Mentors!',
     };
   }
 
-  const contents = [];
-  const recentHistory = history.slice(-10);
-  for (const item of recentHistory) {
-    contents.push({
-      role: item.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: item.content }],
-    });
-  }
-  contents.push({
+  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const apiKey = process.env.GEMINI_API_KEY;
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+
+  const recentHistory = history.slice(-10).map((item) => ({
+    role: item.role === 'assistant' ? 'model' : 'user',
+    parts: [{ text: item.content }],
+  }));
+
+  recentHistory.push({
     role: 'user',
-    parts: [{ text: userMessage }],
+    parts: [{ text: message }],
   });
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    config.ai.geminiModel
-  )}:generateContent?key=${encodeURIComponent(config.ai.geminiApiKey)}`;
-
-  const response = await fetch(url, {
+  const response = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       system_instruction: {
         parts: [{ text: SYSTEM_INSTRUCTION }],
       },
-      contents,
+      contents: recentHistory,
       generationConfig: {
         temperature: 0.6,
-        maxOutputTokens: 700,
+        maxOutputTokens: 900,
       },
     }),
   });
 
   const data = await response.json();
   if (!response.ok) {
-    const errMessage = data?.error?.message || 'Unable to reach AI provider';
-    throw new Error(errMessage);
+    throw new Error(data?.error?.message || 'Failed to get response from Gemini API.');
   }
 
   const replyText =
@@ -70,8 +71,9 @@ async function generateAssistantReply({ userMessage, history = [] }) {
 
   return {
     configured: true,
+    provider: `gemini:${model}`,
     reply: replyText,
   };
 }
 
-module.exports = { generateAssistantReply };
+module.exports = { generateAssistantReply, isAiConfigured };

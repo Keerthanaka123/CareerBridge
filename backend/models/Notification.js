@@ -7,45 +7,39 @@ const notificationSchema = new mongoose.Schema(
       ref: 'User',
       index: true,
     },
+    recipientContact: {
+      type: String,
+      trim: true,
+    },
     channel: {
       type: String,
-      enum: ['in_app', 'email', 'sms'],
+      enum: ['email', 'sms', 'in_app'],
       required: true,
       index: true,
     },
-    category: {
-      type: String,
-      enum: [
-        'registration',
-        'account',
-        'password_reset',
-        'booking',
-        'payment',
-        'donation',
-        'announcement',
-        'reminder',
-      ],
-      default: 'account',
-    },
-    title: {
+    eventType: {
       type: String,
       required: true,
+      index: true,
+    },
+    subject: {
+      type: String,
       trim: true,
+      default: '',
     },
     message: {
       type: String,
       required: true,
     },
-    recipientAddress: {
-      type: String,
-      trim: true,
-      default: '',
-    },
     status: {
       type: String,
-      enum: ['sent', 'failed', 'dev_preview', 'unread', 'read'],
+      enum: ['sent', 'failed', 'preview_mode', 'unread', 'read'],
       default: 'unread',
       index: true,
+    },
+    provider: {
+      type: String,
+      default: 'system',
     },
     providerResponse: {
       type: String,
@@ -56,7 +50,11 @@ const notificationSchema = new mongoose.Schema(
       default: false,
     },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+  }
 );
+
+notificationSchema.index({ user: 1, createdAt: -1 });
 
 module.exports = mongoose.model('Notification', notificationSchema);

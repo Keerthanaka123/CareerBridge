@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 
 const quizAttemptSchema = new mongoose.Schema(
   {
-    student: {
+    user: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
       required: true,
@@ -12,31 +12,36 @@ const quizAttemptSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Quiz',
     },
-    mode: {
-      type: String,
-      enum: ['quiz', 'topic_practice', 'random_practice'],
-      default: 'quiz',
+    category: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Category',
     },
     topic: {
       type: String,
       trim: true,
-      default: 'General',
+      default: 'Mixed Practice',
+    },
+    difficulty: {
+      type: String,
+      default: 'Mixed',
     },
     answers: [
       {
         question: { type: mongoose.Schema.Types.ObjectId, ref: 'Question', required: true },
         selectedOptionIndex: { type: Number, default: -1 },
-        isCorrect: { type: Boolean, required: true },
+        isCorrect: { type: Boolean, default: false },
       },
     ],
     totalQuestions: { type: Number, required: true },
     correctCount: { type: Number, required: true },
-    scorePercentage: { type: Number, required: true },
+    scorePercent: { type: Number, required: true },
     timeTakenSeconds: { type: Number, default: 0 },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+  }
 );
 
-quizAttemptSchema.index({ student: 1, createdAt: -1 });
+quizAttemptSchema.index({ user: 1, createdAt: -1 });
 
 module.exports = mongoose.model('QuizAttempt', quizAttemptSchema);

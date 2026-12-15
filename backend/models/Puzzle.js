@@ -10,11 +10,11 @@ const puzzleSchema = new mongoose.Schema(
     category: {
       type: String,
       enum: [
-        'Number Puzzles',
-        'Logical Reasoning',
-        'Pattern Recognition',
-        'Coding Puzzles',
-        'Brain Teasers',
+        'Number puzzles',
+        'Logical reasoning',
+        'Pattern recognition',
+        'Coding puzzles',
+        'Brain teasers',
       ],
       required: true,
       index: true,
@@ -22,7 +22,7 @@ const puzzleSchema = new mongoose.Schema(
     difficulty: {
       type: String,
       enum: ['Easy', 'Medium', 'Hard'],
-      default: 'Medium',
+      default: 'Easy',
       index: true,
     },
     prompt: {
@@ -32,13 +32,17 @@ const puzzleSchema = new mongoose.Schema(
     hints: [{ type: String, trim: true }],
     answer: {
       type: String,
-      required: [true, 'Puzzle answer is required'],
-      trim: true,
+      required: true,
+      select: false,
     },
-    acceptableAnswers: [{ type: String, trim: true }],
+    acceptedAliases: {
+      type: [String],
+      default: [],
+      select: false,
+    },
     explanation: {
       type: String,
-      required: [true, 'Explanation is required'],
+      required: true,
     },
     points: {
       type: Number,
@@ -50,19 +54,22 @@ const puzzleSchema = new mongoose.Schema(
       default: false,
       index: true,
     },
-    dailyDate: {
-      type: String, // YYYY-MM-DD
-    },
     isPublished: {
       type: Boolean,
       default: true,
+    },
+    solveCount: {
+      type: Number,
+      default: 0,
     },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
     },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+  }
 );
 
 module.exports = mongoose.model('Puzzle', puzzleSchema);

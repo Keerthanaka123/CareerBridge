@@ -19,10 +19,11 @@ const moduleSchema = new mongoose.Schema(
       unique: true,
       lowercase: true,
       trim: true,
+      index: true,
     },
     shortDescription: {
       type: String,
-      required: [true, 'Short description is required'],
+      required: true,
       trim: true,
     },
     learningObjectives: [{ type: String, trim: true }],
@@ -32,10 +33,17 @@ const moduleSchema = new mongoose.Schema(
       default: 'Beginner',
       index: true,
     },
-    estimatedDuration: {
-      type: String,
-      default: '45 mins',
+    estimatedDurationMinutes: {
+      type: Number,
+      default: 45,
+      min: 5,
     },
+    summary: {
+      type: String,
+      default: '',
+    },
+    importantPoints: [{ type: String, trim: true }],
+    formulas: [{ label: String, expression: String }],
     thumbnailUrl: {
       type: String,
       default: '',
@@ -54,14 +62,18 @@ const moduleSchema = new mongoose.Schema(
       default: true,
       index: true,
     },
+    enrollmentCount: {
+      type: Number,
+      default: 0,
+    },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
     },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+  }
 );
-
-moduleSchema.index({ category: 1, isPublished: 1 });
 
 module.exports = mongoose.model('Module', moduleSchema);

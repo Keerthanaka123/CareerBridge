@@ -2,18 +2,19 @@ const mongoose = require('mongoose');
 
 const donationSchema = new mongoose.Schema(
   {
-    donor: {
+    user: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
+      index: true,
     },
     donorName: {
       type: String,
-      required: [true, 'Donor name is required'],
+      required: true,
       trim: true,
     },
     donorEmail: {
       type: String,
-      required: [true, 'Donor email is required'],
+      required: true,
       trim: true,
       lowercase: true,
     },
@@ -24,19 +25,20 @@ const donationSchema = new mongoose.Schema(
     },
     purpose: {
       type: String,
-      default: 'Sponsor Student Career & Learning Sessions',
+      required: true,
       trim: true,
+      default: 'Sponsor Student Career & Learning Sessions',
     },
     message: {
       type: String,
       trim: true,
-      maxlength: 400,
+      maxlength: 300,
       default: '',
     },
     amount: {
       type: Number,
       required: true,
-      min: [10, 'Minimum donation amount is ₹10'],
+      min: 10,
     },
     payment: {
       type: mongoose.Schema.Types.ObjectId,
@@ -44,17 +46,23 @@ const donationSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['pending', 'completed', 'failed'],
+      enum: ['pending', 'completed', 'failed', 'cancelled'],
       default: 'pending',
       index: true,
     },
-    receiptNumber: {
+    receiptReference: {
       type: String,
       unique: true,
       required: true,
     },
+    isAnonymous: {
+      type: Boolean,
+      default: false,
+    },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+  }
 );
 
 module.exports = mongoose.model('Donation', donationSchema);

@@ -26,18 +26,25 @@ const bookingSchema = new mongoose.Schema(
     serviceTitle: {
       type: String,
       required: true,
-      trim: true,
     },
     serviceCategory: {
       type: String,
-      default: '1-on-1 Mentoring',
+      default: 'Career Guidance',
     },
-    date: {
-      type: String, // YYYY-MM-DD
+    slotId: {
+      type: mongoose.Schema.Types.ObjectId,
       required: true,
     },
-    timeSlot: {
-      type: String, // e.g., "10:00 - 11:00"
+    date: {
+      type: String,
+      required: true,
+    },
+    startTime: {
+      type: String,
+      required: true,
+    },
+    endTime: {
+      type: String,
       required: true,
     },
     price: {
@@ -56,37 +63,42 @@ const bookingSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
-    status: {
-      type: String,
-      enum: ['awaiting_payment', 'pending', 'confirmed', 'completed', 'rejected', 'cancelled'],
-      default: 'pending',
-      index: true,
-    },
     paymentStatus: {
       type: String,
-      enum: ['free', 'pending', 'paid', 'failed'],
+      enum: ['pending', 'paid', 'free', 'failed', 'refunded'],
       default: 'pending',
+      index: true,
     },
     payment: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Payment',
     },
+    status: {
+      type: String,
+      enum: ['pending_payment', 'pending', 'confirmed', 'rejected', 'completed', 'cancelled'],
+      default: 'pending_payment',
+      index: true,
+    },
     cancellationReason: {
       type: String,
-      trim: true,
       default: '',
     },
+    hasReviewed: {
+      type: Boolean,
+      default: false,
+    },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+  }
 );
 
-// Prevent double booking of the same slot on the same date for active bookings
 bookingSchema.index(
-  { mentor: 1, date: 1, timeSlot: 1 },
+  { mentorProfile: 1, slotId: 1 },
   {
     unique: true,
     partialFilterExpression: {
-      status: { $in: ['awaiting_payment', 'pending', 'confirmed', 'completed'] },
+      status: { $in: ['pending_payment', 'pending', 'confirmed', 'completed'] },
     },
   }
 );

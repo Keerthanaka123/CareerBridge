@@ -1,15 +1,14 @@
-import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import {
   BookOpen,
   CheckCircle2,
-  HelpCircle,
   Award,
-  Calendar,
   TrendingUp,
-  Puzzle,
-  ArrowRight,
+  Calendar,
   Sparkles,
+  ArrowRight,
+  Puzzle,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -23,298 +22,310 @@ import {
   Tooltip,
 } from 'recharts';
 import DashboardLayout from '../../components/layout/DashboardLayout';
-import StatCard from '../../components/cards/StatCard';
-import Card from '../../components/common/Card';
-import Badge from '../../components/common/Badge';
-import Button from '../../components/common/Button';
-import LoadingSpinner from '../../components/common/LoadingSpinner';
-import ProgressBar from '../../components/common/ProgressBar';
+import {
+  StatCard,
+  Card,
+  Badge,
+  ProgressBar,
+  LoadingSpinner,
+  ErrorAlert,
+  EmptyState,
+  Button,
+} from '../../components/common/UI';
 import api from '../../services/api';
-import { useAuth } from '../../hooks/useAuth';
 
-const StudentDashboard = () => {
-  const { user } = useAuth();
-  const navigate = useNavigate();
+export default function StudentDashboard() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const fetchDashboard = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await api.get('/student/dashboard');
+      setData(res.data);
+    } catch (err) {
+      setError(err?.response?.data?.message || 'Failed to load dashboard data.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    api
-      .get('/student/dashboard')
-      .then((res) => setData(res.data))
-      .catch(() => {})
-      .finally(() => setLoading(false));
+    fetchDashboard();
   }, []);
 
   if (loading) {
     return (
-      <DashboardLayout title="Student Dashboard" subtitle="Loading your learning overview...">
+      <DashboardLayout title="Student Dashboard">
         <LoadingSpinner />
       </DashboardLayout>
     );
   }
 
-  const stats = data?.stats || {};
-  const charts = data?.charts || { performanceSeries: [], moduleProgressSeries: [] };
+  if (error) {
+    return (
+      <DashboardLayout title="Student Dashboard">
+        <ErrorAlert message={error} onRetry={fetchDashboard} />
+      </DashboardLayout>
+    );
+  }
+
+  const {
+    stats,
+    upcomingBookings,
+    recentActivity,
+    recommendedModules,
+    dailyChallenge,
+    badges,
+    charts,
+  } = data;
 
   return (
-    <DashboardLayout
-      title={`Welcome, ${user?.fullName}`}
-      subtitle="Track your modules, assessments, mentor sessions, and daily challenges"
-    >
+    <DashboardLayout title="Student Dashboard">
       <div className="space-y-6">
-        {/* Top Metrics */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
+        {/* KPI Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
           <StatCard
             title="Modules Completed"
-            value={`${stats.modulesCompleted || 0}/${stats.totalPublishedModules || 0}`}
-            subtitle="Learning Academy"
-            icon={CheckCircle2}
-            accent="navy"
-          />
-          <StatCard
-            title="Learning Progress"
-            value={`${stats.currentLearningProgress || 0}%`}
-            subtitle="Overall completion"
+            value={`${stats.modulesCompleted} / ${stats.totalModules}`}
+            subtitle={`${stats.currentLearningProgress}% overall academy progress`}
             icon={BookOpen}
-            accent="gold"
-          />
-          <StatCard
-            title="Quizzes Attempted"
-            value={stats.quizzesAttempted || 0}
-            subtitle="Practice Zone"
-            icon={HelpCircle}
             accent="navy"
           />
           <StatCard
-            title="Avg Test Score"
-            value={`${stats.averageTestScore || 0}%`}
-            subtitle="Mock Assessments"
+            title="Quizzes & Tests"
+            value={stats.quizzesAttempted + stats.testsAttempted}
+            subtitle={`${stats.quizzesAttempted} quizzes • ${stats.testsAttempted} mock tests`}
+            icon={CheckCircle2}
+            accent="gold"
+          />
+          <StatCard
+            title="Average Score"
+            value={`${stats.averageTestScore}%`}
+            subtitle="Across quizzes & mock tests"
             icon={TrendingUp}
-            accent="gold"
+            accent="emerald"
           />
           <StatCard
-            title="Upcoming Sessions"
-            value={stats.upcomingSessionsCount || 0}
-            subtitle={`${stats.puzzlePoints || 0} Puzzle Pts`}
-            icon={Calendar}
-            accent="navy"
+            title="Skill Points"
+            value={stats.points}
+            subtitle={`${stats.puzzlesSolved} puzzles solved`}
+            icon={Award}
+            accent="gold"
           />
         </div>
 
-        {/* Charts Row */}
-        <div className="grid lg:grid-cols-2 gap-6">
-          <Card>
-            <div className="flex items-center justify-between mb-4">
+        {/* Overall Progress + Daily Challenge */}
+        <div className="grid lg:grid-cols-3 gap-6">
+          <Card className="lg:col-span-2 space-y-5">
+            <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-base font-bold text-navy-900">Quiz & Test Performance</h2>
-                <p className="text-xs text-charcoal-500">Recent assessment scores (%)</p>
+                <h2 className="text-lg font-bold text-[#0B1D3A]">Assessment Performance Trend</h2>
+                <p className="text-xs text-slate-500">Real scores from your recent quizzes and mock tests</p>
               </div>
-              <Button variant="ghost" size="sm" onClick={() => navigate('/student/performance')}>
-                Full Analytics <ArrowRight className="w-4 h-4" />
-              </Button>
+              <Link to="/student/performance" className="text-xs font-semibold text-[#946F0E] hover:underline">
+                Full Analytics →
+              </Link>
             </div>
-            {charts.performanceSeries.length === 0 ? (
-              <div className="py-12 text-center text-sm text-charcoal-500">
-                Attempt a quiz or mock test to see your live performance chart.
-              </div>
-            ) : (
+            {charts.scoreTrend.length > 0 ? (
               <div className="h-60">
                 <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={charts.performanceSeries}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E7DCCB" />
-                    <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                    <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} />
+                  <AreaChart data={charts.scoreTrend}>
+                    <defs>
+                      <linearGradient id="scoreGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#C59B27" stopOpacity={0.35} />
+                        <stop offset="95%" stopColor="#C59B27" stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E8DFD0" />
+                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748B' }} />
+                    <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#64748B' }} />
                     <Tooltip />
                     <Area
                       type="monotone"
                       dataKey="score"
                       stroke="#0B1D3A"
-                      fill="#D4AF37"
-                      fillOpacity={0.28}
+                      strokeWidth={2.5}
+                      fill="url(#scoreGrad)"
                     />
                   </AreaChart>
                 </ResponsiveContainer>
               </div>
+            ) : (
+              <EmptyState
+                title="No quiz or test attempts yet"
+                description="Attempt a quiz in Practice Zone or a timed Mock Test to visualize your score trend."
+                action={
+                  <Link to="/student/practice">
+                    <Button size="sm">Start Practicing</Button>
+                  </Link>
+                }
+              />
             )}
           </Card>
 
-          <Card>
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h2 className="text-base font-bold text-navy-900">Module Completion Progress</h2>
-                <p className="text-xs text-charcoal-500">Active Learning Academy modules</p>
+          <Card className="cb-navy-gradient text-white flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between mb-3">
+                <Badge tone="gold">Daily Challenge</Badge>
+                <Puzzle className="w-5 h-5 text-[#DFB94A]" />
               </div>
-              <Button variant="ghost" size="sm" onClick={() => navigate('/student/academy')}>
-                Academy <ArrowRight className="w-4 h-4" />
-              </Button>
+              {dailyChallenge ? (
+                <>
+                  <h3 className="text-xl font-bold text-white">{dailyChallenge.title}</h3>
+                  <p className="text-xs text-[#DFB94A] mt-1">
+                    {dailyChallenge.category} • {dailyChallenge.difficulty} • +{dailyChallenge.points} pts
+                  </p>
+                  <p className="text-sm text-slate-200 mt-3 line-clamp-4">{dailyChallenge.prompt}</p>
+                </>
+              ) : (
+                <p className="text-sm text-slate-200">Check Puzzle Zone for today’s brain teaser!</p>
+              )}
             </div>
-            {charts.moduleProgressSeries.length === 0 ? (
-              <div className="py-12 text-center text-sm text-charcoal-500">
-                Start a Learning Academy module to track lesson progress here.
-              </div>
-            ) : (
-              <div className="h-60">
+            <Link to="/student/puzzles" className="mt-5 block">
+              <Button variant="gold" size="sm" className="w-full">
+                Solve Daily Puzzle <ArrowRight className="w-4 h-4" />
+              </Button>
+            </Link>
+          </Card>
+        </div>
+
+        {/* Learning Progress Chart & Upcoming Mentor Sessions */}
+        <div className="grid lg:grid-cols-2 gap-6">
+          <Card className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-[#0B1D3A]">Module Learning Progress</h2>
+              <ProgressBar value={stats.currentLearningProgress} showPercent />
+            </div>
+            {charts.moduleProgressChart.length > 0 ? (
+              <div className="h-56">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={charts.moduleProgressSeries}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E7DCCB" />
-                    <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                    <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} />
+                  <BarChart data={charts.moduleProgressChart} layout="vertical">
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E8DFD0" />
+                    <XAxis type="number" domain={[0, 100]} tick={{ fontSize: 11 }} />
+                    <YAxis dataKey="name" type="category" width={120} tick={{ fontSize: 11 }} />
                     <Tooltip />
-                    <Bar dataKey="completion" fill="#0B1D3A" radius={[6, 6, 0, 0]} />
+                    <Bar dataKey="progress" fill="#0B1D3A" radius={[0, 6, 6, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
-            )}
-          </Card>
-        </div>
-
-        {/* Daily Challenge, Upcoming Sessions, Badges */}
-        <div className="grid lg:grid-cols-3 gap-6">
-          <Card className="navy-gradient text-white">
-            <div className="flex items-center justify-between mb-3">
-              <Badge tone="gold" className="bg-gold-400/20 text-gold-300 border-gold-400/40">
-                <Sparkles className="w-3.5 h-3.5" /> Daily Challenge
-              </Badge>
-              <Puzzle className="w-5 h-5 text-gold-400" />
-            </div>
-            {data?.dailyChallenge ? (
-              <>
-                <h3 className="text-lg font-bold">{data.dailyChallenge.title}</h3>
-                <p className="text-xs text-ivory-200 mt-1">
-                  {data.dailyChallenge.category} · {data.dailyChallenge.difficulty} · +{data.dailyChallenge.points} pts
-                </p>
-                <div className="mt-4">
-                  <Button
-                    variant="gold"
-                    size="sm"
-                    onClick={() => navigate('/student/puzzles')}
-                  >
-                    {data.dailyChallenge.isSolved ? 'Solved! View Puzzles' : 'Solve Daily Puzzle'}
-                  </Button>
-                </div>
-              </>
             ) : (
-              <p className="text-sm text-ivory-200">No daily puzzle available right now.</p>
+              <EmptyState
+                title="No module progress recorded yet"
+                description="Open any module in Learning Academy and mark lessons complete to track progress."
+                action={
+                  <Link to="/student/academy">
+                    <Button size="sm">Open Learning Academy</Button>
+                  </Link>
+                }
+              />
             )}
           </Card>
 
-          <Card>
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-base font-bold text-navy-900">Upcoming Mentor Sessions</h3>
-              <Button variant="ghost" size="sm" onClick={() => navigate('/student/bookings')}>
-                View All
-              </Button>
+          <Card className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-[#0B1D3A]">Upcoming Mentor Sessions</h2>
+              <Link to="/student/mentors" className="text-xs font-semibold text-[#946F0E] hover:underline">
+                Book Mentor →
+              </Link>
             </div>
-            {(data?.upcomingSessions || []).length === 0 ? (
-              <div className="text-sm text-charcoal-500 py-4">
-                No upcoming mentor sessions.{' '}
-                <button
-                  onClick={() => navigate('/student/mentors')}
-                  className="text-navy-900 font-semibold underline"
-                >
-                  Find a Mentor
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {data.upcomingSessions.map((b) => (
-                  <div key={b._id} className="p-3 rounded-xl bg-ivory-50 border border-ivory-200 text-xs">
-                    <p className="font-bold text-navy-900">{b.serviceTitle}</p>
-                    <p className="text-charcoal-600 mt-0.5">
-                      With {b.mentor?.fullName} · {b.date} ({b.timeSlot})
-                    </p>
-                    <Badge tone={b.status === 'confirmed' ? 'green' : 'amber'} className="mt-1.5">
-                      {b.status}
-                    </Badge>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Card>
-
-          <Card>
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-base font-bold text-navy-900">Achievement Badges</h3>
-              <Award className="w-5 h-5 text-gold-500" />
-            </div>
-            {(data?.badges || []).length === 0 ? (
-              <p className="text-sm text-charcoal-500 py-4">
-                Complete modules, score 70%+ in quizzes, or solve puzzles to unlock achievement badges!
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {data.badges.map((b, i) => (
+            {upcomingBookings.length > 0 ? (
+              <div className="space-y-3">
+                {upcomingBookings.map((b) => (
                   <div
-                    key={i}
-                    className="p-2.5 rounded-xl bg-gold-400/10 border border-gold-400/30 flex items-center gap-2.5"
+                    key={b._id}
+                    className="p-3.5 rounded-xl border border-[#E8DFD0] bg-[#FAF7F2]/60 flex items-center justify-between gap-3"
                   >
-                    <Award className="w-5 h-5 text-gold-600 shrink-0" />
                     <div>
-                      <p className="text-xs font-bold text-navy-900">{b.name}</p>
-                      <p className="text-[11px] text-charcoal-600">{b.description}</p>
+                      <p className="text-sm font-bold text-[#0B1D3A]">{b.serviceTitle}</p>
+                      <p className="text-xs text-slate-600 mt-0.5">
+                        with {b.mentor?.fullName} • {b.date} ({b.startTime}–{b.endTime})
+                      </p>
                     </div>
+                    <Badge tone={b.status === 'confirmed' ? 'green' : 'amber'}>{b.status}</Badge>
                   </div>
                 ))}
               </div>
+            ) : (
+              <EmptyState
+                title="No upcoming sessions"
+                description="Connect with verified mentors for mock interviews, resume reviews, and career clarity."
+                action={
+                  <Link to="/student/mentors">
+                    <Button size="sm" variant="gold">
+                      <Calendar className="w-4 h-4" /> Find Mentors
+                    </Button>
+                  </Link>
+                }
+              />
             )}
           </Card>
         </div>
 
-        {/* Recent Activity & Recommended Modules */}
-        <div className="grid lg:grid-cols-2 gap-6">
-          <Card>
-            <h3 className="text-base font-bold text-navy-900 mb-3">Recent Activity</h3>
-            {(data?.recentActivity || []).length === 0 ? (
-              <p className="text-sm text-charcoal-500 py-4">No recent activity recorded yet.</p>
-            ) : (
-              <div className="space-y-2.5">
-                {data.recentActivity.map((act, idx) => (
-                  <div
-                    key={idx}
-                    className="flex items-center justify-between p-3 rounded-xl bg-ivory-50 border border-ivory-200 text-sm"
-                  >
-                    <span className="font-medium text-navy-900">{act.title}</span>
-                    <span className="text-xs text-charcoal-500">
-                      {new Date(act.date).toLocaleDateString('en-IN')}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
+        {/* Recommended Modules, Recent Activity & Badges */}
+        <div className="grid lg:grid-cols-3 gap-6">
+          <Card className="lg:col-span-2 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-[#0B1D3A]">Recommended Modules</h2>
+              <Link to="/student/academy" className="text-xs font-semibold text-[#946F0E] hover:underline">
+                View All →
+              </Link>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-4">
+              {recommendedModules.map((mod) => (
+                <Link
+                  key={mod._id}
+                  to={`/student/academy/${mod._id}`}
+                  className="p-4 rounded-xl border border-[#E8DFD0] hover:border-[#C59B27] bg-[#FAF7F2]/40 transition block"
+                >
+                  <Badge tone="navy">{mod.category?.name || 'Module'}</Badge>
+                  <h3 className="font-bold text-sm text-[#0B1D3A] mt-2">{mod.title}</h3>
+                  <p className="text-xs text-slate-500 mt-1 line-clamp-2">{mod.shortDescription}</p>
+                </Link>
+              ))}
+            </div>
           </Card>
 
-          <Card>
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-base font-bold text-navy-900">Recommended Modules</h3>
-              <Button variant="ghost" size="sm" onClick={() => navigate('/student/academy')}>
-                Explore All
-              </Button>
-            </div>
-            <div className="space-y-3">
-              {(data?.recommendedModules || []).map((mod) => (
-                <div
-                  key={mod._id}
-                  onClick={() => navigate(`/student/academy/${mod._id}`)}
-                  className="p-3 rounded-xl bg-ivory-50 hover:bg-ivory-200/60 border border-ivory-200 cursor-pointer transition-colors flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-navy-900 truncate">{mod.title}</p>
-                    <p className="text-xs text-charcoal-500">
-                      {mod.category?.name} · {mod.difficulty} · {mod.estimatedDuration}
-                    </p>
-                  </div>
-                  <Badge tone={mod.isPremium ? 'gold' : 'green'}>
-                    {mod.isPremium ? `₹${mod.price}` : 'Free'}
-                  </Badge>
+          <Card className="space-y-5">
+            <div>
+              <h2 className="text-lg font-bold text-[#0B1D3A] mb-3">Achievement Badges</h2>
+              {badges.length > 0 ? (
+                <div className="space-y-2">
+                  {badges.map((b, idx) => (
+                    <div key={idx} className="flex items-start gap-2.5 p-2.5 rounded-xl bg-[#FAF7F2] border border-[#E8DFD0]">
+                      <Sparkles className="w-4 h-4 text-[#C59B27] shrink-0 mt-0.5" />
+                      <div>
+                        <p className="text-xs font-bold text-[#0B1D3A]">{b.name}</p>
+                        <p className="text-[11px] text-slate-500">{b.description}</p>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))}
+              ) : (
+                <p className="text-xs text-slate-500">Complete modules and puzzles to earn badges.</p>
+              )}
+            </div>
+
+            <div className="pt-4 border-t border-[#E8DFD0]">
+              <h3 className="text-sm font-bold text-[#0B1D3A] mb-2">Recent Activity</h3>
+              {recentActivity.length > 0 ? (
+                <ul className="space-y-2 text-xs">
+                  {recentActivity.map((act, idx) => (
+                    <li key={idx} className="flex justify-between gap-2 text-slate-600">
+                      <span className="truncate font-medium text-[#0B1D3A]">{act.title}</span>
+                      <span className="shrink-0 text-[#946F0E]">{act.detail}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-slate-500">Your study & test activity will appear here.</p>
+              )}
             </div>
           </Card>
         </div>
       </div>
     </DashboardLayout>
   );
-};
-
-export default StudentDashboard;
+}

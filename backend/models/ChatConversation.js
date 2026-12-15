@@ -1,20 +1,27 @@
 const mongoose = require('mongoose');
 
-const chatMessageSchema = new mongoose.Schema({
-  role: {
-    type: String,
-    enum: ['user', 'assistant'],
-    required: true,
+const chatMessageSchema = new mongoose.Schema(
+  {
+    role: {
+      type: String,
+      enum: ['user', 'assistant'],
+      required: true,
+    },
+    content: {
+      type: String,
+      required: true,
+    },
+    provider: {
+      type: String,
+      default: 'gemini',
+    },
+    timestamp: {
+      type: Date,
+      default: Date.now,
+    },
   },
-  content: {
-    type: String,
-    required: true,
-  },
-  timestamp: {
-    type: Date,
-    default: Date.now,
-  },
-});
+  { _id: true }
+);
 
 const chatConversationSchema = new mongoose.Schema(
   {
@@ -22,15 +29,14 @@ const chatConversationSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
       required: true,
+      unique: true,
       index: true,
-    },
-    title: {
-      type: String,
-      default: 'CareerBridge Assistant Chat',
     },
     messages: [chatMessageSchema],
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+  }
 );
 
 module.exports = mongoose.model('ChatConversation', chatConversationSchema);

@@ -1,64 +1,70 @@
+const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
-const multer = require('multer');
 
-const ensureDir = (dirPath) => {
-  if (!fs.existsSync(dirPath)) {
-    fs.mkdirSync(dirPath, { recursive: true });
+const uploadsRoot = path.join(__dirname, '..', 'uploads');
+const pdfDir = path.join(uploadsRoot, 'pdfs');
+const imageDir = path.join(uploadsRoot, 'images');
+
+[uploadsRoot, pdfDir, imageDir].forEach((dir) => {
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
   }
-};
+});
 
-const createStorage = (subFolder) =>
-  multer.diskStorage({
-    destination: (_req, _file, cb) => {
-      const target = path.join(__dirname, '..', 'uploads', subFolder);
-      ensureDir(target);
-      cb(null, target);
-    },
-    filename: (_req, file, cb) => {
-      const safeExt = path.extname(file.originalname).toLowerCase();
-      const base = path
-        .basename(file.originalname, safeExt)
-        .replace(/[^a-zA-Z0-9_-]/g, '_')
-        .slice(0, 40);
-      cb(null, `${Date.now()}-${base}${safeExt}`);
-    },
-  });
+const pdfStorage = multer.diskStorage({
+  destination: (req, file, cb) => cb(null, pdfDir),
+  filename: (req, file, cb) => {
+    const safeName = file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
+    cb(null, `${Date.now()}-${Math.round(Math.random() * 1e6)}-${safeName}`);
+  },
+});
 
-const pdfFilter = (_req, file, cb) => {
-  const ext = path.extname(file.originalname).toLowerCase();
-  if (file.mimetype === 'application/pdf' && ext === '.pdf') {
-    return cb(null, true);
+const pdfFileFilter = (req, file, cb) => {
+  const isPdfMime = file.mimetype === 'application/pdf';
+  const isPdfExt = path.extname(file.originalname).toLowerCase() === '.pdf';
+  if (isPdfMime && isPdfExt) {
+    cb(null, true);
+  } else {
+    const err = new Error('Only PDF (.pdf) files are allowed.');
+    err.statusCode = 400;
+    cb(err, false);
   }
-  return cb(new Error('Only valid PDF (.pdf) files are allowed.'), false);
-};
-
-const imageFilter = (_req, file, cb) => {
-  const ext = path.extname(file.originalname).toLowerCase();
-  const allowedMimes = ['image/jpeg', 'image/png', 'image/webp'];
-  const allowedExts = ['.jpg', '.jpeg', '.png', '.webp'];
-  if (allowedMimes.includes(file.mimetype) && allowedExts.includes(ext)) {
-    return cb(null, true);
-  }
-  return cb(new Error('Only JPG, PNG, and WEBP image files are allowed.'), false);
 };
 
 const uploadPdf = multer({
-  storage: createStorage('pdfs'),
-  fileFilter: pdfFilter,
-  limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB max
+  storage: pdfStorage,
+  fileFilter: pdfFileFilter,
+  limits: {
+    fileSize: 10 * 1024 * 1024, // 10 MB limit
+  },
 });
 
-const uploadAvatar = multer({
-  storage: createStorage('avatars'),
-  fileFilter: imageFilter,
-  limits: { fileSize: 2 * 1024 * 1024 }, // 2 MB max
+const imageStorage = multer.diskStorage({
+  destination: (req, file, cb) => cb(null, imageDir),
+  filename: (req, file, cb) => {
+    const safeName = file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
+    cb(null, `${Date.now()}-${Math.round(Math.random() * 1e6)}-${safeName}`);
+  },
 });
 
-const uploadModuleImage = multer({
-  storage: createStorage('modules'),
-  fileFilter: imageFilter,
-  limits: { fileSize: 4 * 1024 * 1024 }, // 4 MB max
+const imageFileFilter = (req, file, cb) => {
+  const allowedMimes = ['image/jpeg', 'image/png', 'image/webp'];
+  if (allowedMimes.includes(file.mimetype)) {
+    cb(null, true);
+  } else {
+    const err = new Error('Only JPEG, PNG, or WebP images are allowed.');
+    err.statusCode = 400;
+    cb(err, false);
+  }
+};
+
+const uploadImage = multer({
+  storage: imageStorage,
+  fileFilter: imageFileFilter,
+  limits: {
+    fileSize: 3 * 1024 * 1024, // 3 MB
+  },
 });
 
-module.exports = { uploadPdf, uploadAvatar, uploadModuleImage };
+module.exports = { uploadPdf, uploadImage, pdfDir, imageDir };

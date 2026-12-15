@@ -1,28 +1,30 @@
 const mongoose = require('mongoose');
 
-const serviceSchema = new mongoose.Schema({
-  title: { type: String, required: true, trim: true },
-  category: {
-    type: String,
-    enum: ['Mock Interview', 'Resume Review', 'Career Guidance', '1-on-1 Mentoring', 'Technical Prep'],
-    default: '1-on-1 Mentoring',
+const serviceSchema = new mongoose.Schema(
+  {
+    title: { type: String, required: true, trim: true },
+    category: {
+      type: String,
+      enum: ['Mock Interview', 'Resume Review', 'Career Guidance', 'Technical Mentoring', 'DSA Coaching'],
+      default: 'Career Guidance',
+    },
+    description: { type: String, required: true, trim: true },
+    durationMinutes: { type: Number, required: true, min: 15, max: 180, default: 45 },
+    price: { type: Number, required: true, min: 0 },
+    isActive: { type: Boolean, default: true },
   },
-  description: { type: String, trim: true, default: '' },
-  durationMinutes: { type: Number, required: true, min: 15, max: 180, default: 45 },
-  price: { type: Number, required: true, min: 0 },
-  isActive: { type: Boolean, default: true },
-});
+  { _id: true }
+);
 
-const availabilitySlotSchema = new mongoose.Schema({
-  dayOfWeek: {
-    type: String,
-    enum: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
-    required: true,
+const slotSchema = new mongoose.Schema(
+  {
+    date: { type: String, required: true },
+    startTime: { type: String, required: true },
+    endTime: { type: String, required: true },
+    isBooked: { type: Boolean, default: false },
   },
-  startTime: { type: String, required: true }, // e.g. "10:00"
-  endTime: { type: String, required: true },   // e.g. "11:00"
-  isAvailable: { type: Boolean, default: true },
-});
+  { _id: true }
+);
 
 const mentorProfileSchema = new mongoose.Schema(
   {
@@ -33,31 +35,79 @@ const mentorProfileSchema = new mongoose.Schema(
       unique: true,
       index: true,
     },
-    title: { type: String, trim: true, default: 'Industry Mentor' },
-    company: { type: String, trim: true, default: '' },
-    qualifications: { type: String, trim: true, default: '' },
-    experienceYears: { type: Number, min: 0, max: 60, default: 1 },
+    professionalTitle: {
+      type: String,
+      trim: true,
+      default: 'Industry Mentor',
+    },
+    company: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    qualifications: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    experienceYears: {
+      type: Number,
+      min: 0,
+      max: 60,
+      default: 1,
+    },
     expertise: [{ type: String, trim: true }],
-    bio: { type: String, trim: true, maxlength: 1200, default: '' },
-    linkedInUrl: { type: String, trim: true, default: '' },
-    services: [serviceSchema],
-    availabilitySlots: [availabilitySlotSchema],
+    bio: {
+      type: String,
+      trim: true,
+      maxlength: 1200,
+      default: '',
+    },
+    profilePicture: {
+      type: String,
+      default: '',
+    },
+    linkedinUrl: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     approvalStatus: {
       type: String,
       enum: ['pending', 'approved', 'rejected'],
       default: 'pending',
       index: true,
     },
-    approvalRemarks: { type: String, trim: true, default: '' },
-    averageRating: { type: Number, default: 0, min: 0, max: 5 },
-    totalReviews: { type: Number, default: 0 },
-    totalSessionsCompleted: { type: Number, default: 0 },
-    totalEarnings: { type: Number, default: 0 },
+    rejectionReason: {
+      type: String,
+      default: '',
+    },
+    services: [serviceSchema],
+    availableSlots: [slotSchema],
+    ratingAverage: {
+      type: Number,
+      default: 0,
+      min: 0,
+      max: 5,
+    },
+    ratingCount: {
+      type: Number,
+      default: 0,
+    },
+    totalEarnings: {
+      type: Number,
+      default: 0,
+    },
+    completedSessionsCount: {
+      type: Number,
+      default: 0,
+    },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+  }
 );
 
-mentorProfileSchema.index({ approvalStatus: 1, averageRating: -1 });
-mentorProfileSchema.index({ expertise: 1 });
+mentorProfileSchema.index({ approvalStatus: 1, expertise: 1, ratingAverage: -1 });
 
 module.exports = mongoose.model('MentorProfile', mentorProfileSchema);

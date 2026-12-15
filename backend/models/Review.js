@@ -14,16 +14,21 @@ const reviewSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    mentorProfile: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'MentorProfile',
+      required: true,
+      index: true,
+    },
     booking: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Booking',
       required: true,
-      unique: true, // Prevent duplicate reviews for the same booking
+      unique: true,
     },
     serviceTitle: {
       type: String,
       required: true,
-      trim: true,
     },
     rating: {
       type: Number,
@@ -33,13 +38,10 @@ const reviewSchema = new mongoose.Schema(
     },
     comment: {
       type: String,
-      required: [true, 'Review feedback is required'],
+      required: true,
       trim: true,
+      minlength: 5,
       maxlength: 1000,
-    },
-    isVerifiedBooking: {
-      type: Boolean,
-      default: true,
     },
     moderationStatus: {
       type: String,
@@ -49,11 +51,12 @@ const reviewSchema = new mongoose.Schema(
     },
     moderationNote: {
       type: String,
-      trim: true,
       default: '',
     },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+  }
 );
 
 module.exports = mongoose.model('Review', reviewSchema);

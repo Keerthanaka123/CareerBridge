@@ -11,24 +11,21 @@ frontend/.env
 backend/.env
 
 # Build outputs
+dist/
 frontend/dist/
-frontend/build/
-backend/dist/
+build/
 
 # Logs
 logs/
 *.log
 npm-debug.log*
 
-# Uploads (keep .gitkeep, ignore user-uploaded runtime files)
-backend/uploads/pdfs/*
-!backend/uploads/pdfs/.gitkeep
-backend/uploads/avatars/*
-!backend/uploads/avatars/.gitkeep
-backend/uploads/modules/*
-!backend/uploads/modules/.gitkeep
+# Uploads
+backend/uploads/*
+!backend/uploads/.gitkeep
+!backend/uploads/sample-pdfs/
 
-# OS & IDE
+# OS / Editor
 .DS_Store
 Thumbs.db
 .vscode/

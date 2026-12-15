@@ -1,169 +1,110 @@
 const Puzzle = require('../models/Puzzle');
 const StudentProfile = require('../models/StudentProfile');
 
+/**
+ * GET /api/puzzles
+ * Lists published puzzles without exposing answers. Includes user's completion status.
+ */
 exports.getPuzzles = async (req, res, next) => {
   try {
     const { category, difficulty } = req.query;
-    const filter = {};
-    if (req.user?.role !== 'admin') filter.isPublished = true;
-    if (category && category !== 'All') filter.category = category;
-    if (difficulty && difficulty !== 'All') filter.difficulty = difficulty;
+    const filter = { isPublished: true };
+    if (category) filter.category = category;
+    if (difficulty) filter.difficulty = difficulty;
 
-    const query = Puzzle.find(filter).sort({ isDailyPuzzle: -1, createdAt: -1 });
-    if (req.user?.role !== 'admin') {
-      query.select('-answer -acceptableAnswers -explanation');
-    }
-    const puzzles = await query;
+    const puzzles = await Puzzle.find(filter)
+      .select('-answer -acceptedAliases')
+      .sort({ isDailyPuzzle: -1, createdAt: -1 })
+      .lean();
 
-    let solvedIds = new Set();
-    let puzzlePoints = 0;
-    if (req.user?.role === 'student') {
-      const profile = await StudentProfile.findOne({ user: req.user._id });
-      if (profile) {
-        solvedIds = new Set(profile.solvedPuzzles.map((id) => id.toString()));
-        puzzlePoints = profile.puzzlePoints || 0;
-      }
+    let solvedMap = {};
+    if (req.user && req.user.role === 'student') {
+      const sp = await StudentProfile.findOne({ user: req.user._id }).lean();
+      (sp?.puzzleCompletions || []).forEach((pc) => {
+        solvedMap[String(pc.puzzle)] = pc;
+      });
     }
 
-    const enriched = puzzles.map((p) => ({
-      ...p.toObject(),
-      isSolved: solvedIds.has(p._id.toString()),
+    const data = puzzles.map((p) => ({
+      ...p,
+      isSolved: Boolean(solvedMap[String(p._id)]),
+      completionInfo: solvedMap[String(p._id)] || null,
     }));
 
-    return res.status(200).json({
-      success: true,
-      puzzles: enriched,
-      puzzlePoints,
-    });
+    const dailyPuzzle = data.find((p) => p.isDailyPuzzle) || data[0] || null;
+
+    res.status(200).json({ success: true, puzzles: data, dailyPuzzle });
   } catch (error) {
-    return next(error);
+    next(error);
   }
 };
 
-exports.getDailyPuzzle = async (req, res, next) => {
+/**
+ * POST /api/puzzles/:id/solve
+ * Validates user's puzzle answer server-side and awards points on first solve.
+ */
+exports.solvePuzzle = async (req, res, next) => {
   try {
-    let puzzle = await Puzzle.findOne({ isDailyPuzzle: true, isPublished: true }).select(
-      '-answer -acceptableAnswers -explanation'
-    );
-    if (!puzzle) {
-      puzzle = await Puzzle.findOne({ isPublished: true })
-        .sort({ createdAt: -1 })
-        .select('-answer -acceptableAnswers -explanation');
+    const { answer, usedHint = false } = req.body;
+    if (!answer || !String(answer).trim()) {
+      return res.status(400).json({ success: false, message: 'Please enter an answer.' });
     }
 
-    let isSolved = false;
-    if (puzzle && req.user?.role === 'student') {
-      const profile = await StudentProfile.findOne({ user: req.user._id });
-      isSolved = Boolean(
-        profile?.solvedPuzzles.some((id) => id.toString() === puzzle._id.toString())
-      );
+    const puzzle = await Puzzle.findById(req.params.id).select('+answer +acceptedAliases');
+    if (!puzzle || !puzzle.isPublished) {
+      return res.status(404).json({ success: false, message: 'Puzzle not found.' });
     }
 
-    return res.status(200).json({
-      success: true,
-      puzzle: puzzle ? { ...puzzle.toObject(), isSolved } : null,
-    });
-  } catch (error) {
-    return next(error);
-  }
-};
-
-exports.submitPuzzleAnswer = async (req, res, next) => {
-  try {
-    const { answer } = req.body;
-    const puzzle = await Puzzle.findById(req.params.id);
-    if (!puzzle) return res.status(404).json({ success: false, message: 'Puzzle not found.' });
-
-    const normalize = (val) => String(val || '').trim().toLowerCase();
+    const normalize = (val) => String(val).trim().toLowerCase().replace(/\s+/g, ' ');
     const userAns = normalize(answer);
-    const validAnswers = [puzzle.answer, ...(puzzle.acceptableAnswers || [])].map(normalize);
+    const validAnswers = [normalize(puzzle.answer), ...(puzzle.acceptedAliases || []).map(normalize)];
 
     const isCorrect = validAnswers.includes(userAns);
     if (!isCorrect) {
       return res.status(200).json({
         success: true,
         isCorrect: false,
-        message: 'Not quite right! Try using a hint or rethink the pattern.',
+        message: 'Not quite right! Try checking a hint or reviewing the pattern.',
       });
     }
 
-    let pointsAwarded = 0;
-    const profile = await StudentProfile.findOne({ user: req.user._id });
-    if (profile) {
-      const alreadySolved = profile.solvedPuzzles.some(
-        (id) => id.toString() === puzzle._id.toString()
-      );
-      if (!alreadySolved) {
-        profile.solvedPuzzles.push(puzzle._id);
-        profile.puzzlePoints += puzzle.points;
-        pointsAwarded = puzzle.points;
+    let pointsEarned = 0;
+    let alreadySolved = false;
 
-        if (
-          profile.solvedPuzzles.length >= 3 &&
-          !profile.badges.some((b) => b.name === 'Puzzle Mastermind')
-        ) {
-          profile.badges.push({
-            name: 'Puzzle Mastermind',
-            description: 'Solved 3 or more logic & coding puzzles!',
-          });
-        }
-        await profile.save();
+    if (req.user.role === 'student') {
+      const sp = await StudentProfile.findOne({ user: req.user._id });
+      alreadySolved = sp?.puzzleCompletions?.some(
+        (pc) => String(pc.puzzle) === String(puzzle._id)
+      );
+
+      if (!alreadySolved && sp) {
+        pointsEarned = usedHint ? Math.max(5, Math.floor(puzzle.points / 2)) : puzzle.points;
+        sp.puzzleCompletions.push({
+          puzzle: puzzle._id,
+          solvedAt: new Date(),
+          pointsEarned,
+          usedHint: Boolean(usedHint),
+        });
+        sp.points += pointsEarned;
+        await sp.save();
+
+        puzzle.solveCount += 1;
+        await puzzle.save();
       }
     }
 
     return res.status(200).json({
       success: true,
       isCorrect: true,
-      pointsAwarded,
-      totalPuzzlePoints: profile?.puzzlePoints || 0,
+      alreadySolved,
+      pointsEarned,
       explanation: puzzle.explanation,
-      message:
-        pointsAwarded > 0
-          ? `Correct! You earned +${pointsAwarded} points.`
-          : 'Correct! (You had already solved this puzzle earlier.)',
+      correctAnswer: puzzle.answer,
+      message: alreadySolved
+        ? 'Correct! You have already earned points for this puzzle.'
+        : `Spot on! You earned ${pointsEarned} points.`,
     });
   } catch (error) {
-    return next(error);
-  }
-};
-
-exports.createPuzzle = async (req, res, next) => {
-  try {
-    if (req.body.isDailyPuzzle) {
-      await Puzzle.updateMany({}, { isDailyPuzzle: false });
-    }
-    const puzzle = await Puzzle.create({
-      ...req.body,
-      createdBy: req.user._id,
-    });
-    return res.status(201).json({ success: true, puzzle });
-  } catch (error) {
-    return next(error);
-  }
-};
-
-exports.updatePuzzle = async (req, res, next) => {
-  try {
-    if (req.body.isDailyPuzzle) {
-      await Puzzle.updateMany({ _id: { $ne: req.params.id } }, { isDailyPuzzle: false });
-    }
-    const puzzle = await Puzzle.findByIdAndUpdate(req.params.id, req.body, {
-      new: true,
-      runValidators: true,
-    });
-    if (!puzzle) return res.status(404).json({ success: false, message: 'Puzzle not found.' });
-    return res.status(200).json({ success: true, puzzle });
-  } catch (error) {
-    return next(error);
-  }
-};
-
-exports.deletePuzzle = async (req, res, next) => {
-  try {
-    const puzzle = await Puzzle.findByIdAndDelete(req.params.id);
-    if (!puzzle) return res.status(404).json({ success: false, message: 'Puzzle not found.' });
-    return res.status(200).json({ success: true, message: 'Puzzle deleted.' });
-  } catch (error) {
-    return next(error);
+    next(error);
   }
 };

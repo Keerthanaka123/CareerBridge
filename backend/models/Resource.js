@@ -22,7 +22,11 @@ const resourceSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
-    originalName: {
+    storedFileName: {
+      type: String,
+      required: true,
+    },
+    filePath: {
       type: String,
       required: true,
     },
@@ -30,7 +34,7 @@ const resourceSchema = new mongoose.Schema(
       type: String,
       default: 'application/pdf',
     },
-    fileSize: {
+    fileSizeBytes: {
       type: Number,
       required: true,
     },
@@ -43,7 +47,9 @@ const resourceSchema = new mongoose.Schema(
       ref: 'User',
     },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+  }
 );
 
 module.exports = mongoose.model('Resource', resourceSchema);

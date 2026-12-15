@@ -3,39 +3,43 @@ const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const StudentProfile = require('../models/StudentProfile');
 const MentorProfile = require('../models/MentorProfile');
-const config = require('../config/env');
-const { normalizeIndianPhone } = require('../utils/phoneUtils');
-const { sendEmail, createInAppNotification } = require('../services/notificationService');
+const { dispatchNotification } = require('../services/notificationService');
+const { normalizeIndianPhone } = require('../validators/authValidators');
 
-const signToken = (user, rememberMe = false) =>
-  jwt.sign({ id: user._id, role: user.role }, config.jwtSecret, {
-    expiresIn: rememberMe ? config.jwtRememberExpiresIn : config.jwtExpiresIn,
+function signToken(user) {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new Error('JWT_SECRET is not configured.');
+  }
+  return jwt.sign({ id: user._id, role: user.role }, secret, {
+    expiresIn: process.env.JWT_EXPIRES_IN || '7d',
   });
+}
 
-const sanitizeUser = (user) => ({
-  id: user._id,
-  fullName: user.fullName,
-  email: user.email,
-  phone: user.phone,
-  role: user.role,
-  avatar: user.avatar,
-  isActive: user.isActive,
-  notificationPreferences: user.notificationPreferences,
-  createdAt: user.createdAt,
-});
+function sanitizeUser(user) {
+  return {
+    id: user._id,
+    fullName: user.fullName,
+    email: user.email,
+    phone: user.phone,
+    role: user.role,
+    isActive: user.isActive,
+    avatarUrl: user.avatarUrl,
+    notificationPreferences: user.notificationPreferences,
+    createdAt: user.createdAt,
+  };
+}
 
+/**
+ * POST /api/auth/register
+ * Public registration for Student or Mentor accounts only.
+ * Does NOT auto-login; redirects user to login page per specification.
+ */
 exports.register = async (req, res, next) => {
   try {
-    const { fullName, email, phone, password, role, termsAccepted } = req.body;
-    const normalizedEmail = String(email).trim().toLowerCase();
-    const normalizedPhone = normalizeIndianPhone(phone);
-
-    if (!normalizedPhone) {
-      return res.status(400).json({
-        success: false,
-        message: 'Please enter a valid 10-digit Indian mobile number.',
-      });
-    }
+    const { fullName, email, phone, password, role, acceptedTerms } = req.body;
+    const normalizedEmail = email.trim().toLowerCase();
+    const normalizedPhone = req.normalizedPhone || normalizeIndianPhone(phone);
 
     const existingUser = await User.findOne({ email: normalizedEmail });
     if (existingUser) {
@@ -46,16 +50,24 @@ exports.register = async (req, res, next) => {
     }
 
     const user = await User.create({
-      fullName: fullName.trim(),
+      fullName: fullName.trim().replace(/\s+/g, ' '),
       email: normalizedEmail,
       phone: normalizedPhone,
       password,
-      role, // validated to be 'student' or 'mentor' only
-      termsAccepted: Boolean(termsAccepted),
+      role, // validated as 'student' or 'mentor' only
+      acceptedTermsAt: acceptedTerms ? new Date() : new Date(),
     });
 
     if (role === 'student') {
-      await StudentProfile.create({ user: user._id });
+      await StudentProfile.create({
+        user: user._id,
+        badges: [
+          {
+            name: 'CareerBridge Explorer',
+            description: 'Joined CareerBridge to build career readiness.',
+          },
+        ],
+      });
     } else if (role === 'mentor') {
       await MentorProfile.create({
         user: user._id,
@@ -63,46 +75,41 @@ exports.register = async (req, res, next) => {
       });
     }
 
-    await createInAppNotification({
-      userId: user._id,
-      category: 'registration',
-      title: 'Welcome to CareerBridge!',
-      message:
-        role === 'mentor'
-          ? 'Your mentor account is registered. Complete your profile for admin approval.'
-          : 'Your student account is ready. Explore the Learning Academy and Practice Zone!',
-    });
-
-    const emailResult = await sendEmail({
-      userId: user._id,
-      to: user.email,
+    await dispatchNotification({
+      user,
+      eventType: 'registration_success',
       subject: 'Welcome to CareerBridge — Registration Successful',
-      text: `Hi ${user.fullName}, your CareerBridge ${role} account has been created successfully. Please log in to continue.`,
-      html: `<h2>Welcome to CareerBridge, ${user.fullName}!</h2><p>Your <strong>${role}</strong> account is registered. Please log in to begin your journey.</p>`,
-      category: 'registration',
-      userPreferences: user.notificationPreferences,
+      message: `Hello ${user.fullName}, your ${user.role} account on CareerBridge has been created successfully. Please log in to access your portal.`,
+      sendEmailChannel: true,
+      sendSmsChannel: false,
     });
 
     return res.status(201).json({
       success: true,
-      message: 'Registration successful! Please log in with your credentials.',
+      message: 'Registration successful! Please log in to continue.',
       user: sanitizeUser(user),
-      notificationStatus: emailResult.status,
     });
   } catch (error) {
-    return next(error);
+    next(error);
   }
 };
 
+/**
+ * POST /api/auth/login
+ * Strict login behavior:
+ * - Unregistered email -> "Account not found. Please sign up first."
+ * - Wrong password -> "Incorrect email or password."
+ */
 exports.login = async (req, res, next) => {
   try {
     const { email, password, rememberMe } = req.body;
-    const normalizedEmail = String(email).trim().toLowerCase();
+    const normalizedEmail = email.trim().toLowerCase();
 
     const user = await User.findOne({ email: normalizedEmail }).select('+password');
     if (!user) {
       return res.status(404).json({
         success: false,
+        code: 'ACCOUNT_NOT_FOUND',
         message: 'Account not found. Please sign up first.',
       });
     }
@@ -110,14 +117,15 @@ exports.login = async (req, res, next) => {
     if (!user.isActive) {
       return res.status(403).json({
         success: false,
-        message: 'Your account has been deactivated. Please contact the administrator.',
+        message: 'Your account has been deactivated. Please contact an administrator.',
       });
     }
 
-    const isMatch = await user.comparePassword(password);
-    if (!isMatch) {
+    const isPasswordValid = await user.comparePassword(password);
+    if (!isPasswordValid) {
       return res.status(401).json({
         success: false,
+        code: 'INVALID_CREDENTIALS',
         message: 'Incorrect email or password.',
       });
     }
@@ -125,7 +133,8 @@ exports.login = async (req, res, next) => {
     user.lastLoginAt = new Date();
     await user.save({ validateBeforeSave: false });
 
-    const token = signToken(user, Boolean(rememberMe));
+    const expiresIn = rememberMe ? '30d' : process.env.JWT_EXPIRES_IN || '7d';
+    const token = jwt.sign({ id: user._id, role: user.role }, process.env.JWT_SECRET, { expiresIn });
 
     return res.status(200).json({
       success: true,
@@ -134,30 +143,43 @@ exports.login = async (req, res, next) => {
       user: sanitizeUser(user),
     });
   } catch (error) {
-    return next(error);
+    next(error);
   }
 };
 
+/**
+ * GET /api/auth/me
+ */
 exports.getMe = async (req, res, next) => {
   try {
-    const user = await User.findById(req.user._id);
-    if (!user) {
-      return res.status(404).json({ success: false, message: 'User not found.' });
+    let profile = null;
+    if (req.user.role === 'student') {
+      profile = await StudentProfile.findOne({ user: req.user._id });
+    } else if (req.user.role === 'mentor') {
+      profile = await MentorProfile.findOne({ user: req.user._id });
     }
+
     return res.status(200).json({
       success: true,
-      user: sanitizeUser(user),
+      user: sanitizeUser(req.user),
+      profile,
     });
   } catch (error) {
-    return next(error);
+    next(error);
   }
 };
 
+/**
+ * POST /api/auth/forgot-password
+ */
 exports.forgotPassword = async (req, res, next) => {
   try {
-    const normalizedEmail = String(req.body.email).trim().toLowerCase();
-    const user = await User.findOne({ email: normalizedEmail });
+    const { email } = req.body;
+    if (!email) {
+      return res.status(400).json({ success: false, message: 'Email address is required.' });
+    }
 
+    const user = await User.findOne({ email: email.trim().toLowerCase() });
     if (!user) {
       return res.status(404).json({
         success: false,
@@ -165,41 +187,46 @@ exports.forgotPassword = async (req, res, next) => {
       });
     }
 
-    const rawToken = crypto.randomBytes(24).toString('hex');
-    const hashedToken = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const resetToken = crypto.randomBytes(24).toString('hex');
+    const hashedToken = crypto.createHash('sha256').update(resetToken).digest('hex');
 
     user.resetPasswordToken = hashedToken;
-    user.resetPasswordExpires = new Date(Date.now() + 30 * 60 * 1000); // 30 minutes
+    user.resetPasswordExpires = new Date(Date.now() + 30 * 60 * 1000); // 30 mins
     await user.save({ validateBeforeSave: false });
 
-    const resetUrl = `${config.frontendUrl}/reset-password?token=${rawToken}`;
-    const emailResult = await sendEmail({
-      userId: user._id,
-      to: user.email,
-      subject: 'CareerBridge — Password Reset Request',
-      text: `You requested a password reset. Open this link within 30 minutes: ${resetUrl}`,
-      html: `<p>Hi ${user.fullName},</p><p>Click the link below to reset your CareerBridge password (valid for 30 minutes):</p><p><a href="${resetUrl}">${resetUrl}</a></p>`,
-      category: 'password_reset',
+    const clientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
+    const resetLink = `${clientUrl}/reset-password/${resetToken}`;
+
+    const notificationResult = await dispatchNotification({
+      user,
+      eventType: 'password_reset',
+      subject: 'CareerBridge Password Reset Request',
+      message: `Hello ${user.fullName}, use this link within 30 minutes to reset your password: ${resetLink}`,
+      sendEmailChannel: true,
+      sendSmsChannel: false,
     });
+
+    const emailLog = notificationResult.find((r) => r.channel === 'email');
 
     return res.status(200).json({
       success: true,
       message:
-        emailResult.status === 'sent'
+        emailLog?.status === 'sent'
           ? 'Password reset instructions have been sent to your email.'
-          : 'Password reset token generated. SMTP is not configured, so check the development preview link below.',
-      ...(emailResult.status !== 'sent' ? { devResetToken: rawToken, devResetUrl: resetUrl } : {}),
+          : 'Password reset link generated (SMTP not configured — preview mode active).',
+      ...(emailLog?.status !== 'sent' ? { devResetToken: resetToken, devResetLink: resetLink } : {}),
     });
   } catch (error) {
-    return next(error);
+    next(error);
   }
 };
 
+/**
+ * POST /api/auth/reset-password/:token
+ */
 exports.resetPassword = async (req, res, next) => {
   try {
-    const { token, password } = req.body;
-    const hashedToken = crypto.createHash('sha256').update(token).digest('hex');
-
+    const hashedToken = crypto.createHash('sha256').update(req.params.token).digest('hex');
     const user = await User.findOne({
       resetPasswordToken: hashedToken,
       resetPasswordExpires: { $gt: new Date() },
@@ -208,85 +235,57 @@ exports.resetPassword = async (req, res, next) => {
     if (!user) {
       return res.status(400).json({
         success: false,
-        message: 'Password reset token is invalid or has expired.',
+        message: 'Password reset link is invalid or has expired.',
       });
     }
 
-    user.password = password;
+    user.password = req.body.password;
     user.resetPasswordToken = undefined;
     user.resetPasswordExpires = undefined;
     await user.save();
 
-    await sendEmail({
-      userId: user._id,
-      to: user.email,
-      subject: 'CareerBridge — Password Changed',
-      text: `Hi ${user.fullName}, your CareerBridge password was successfully updated.`,
-      category: 'password_reset',
+    await dispatchNotification({
+      user,
+      eventType: 'account_update',
+      subject: 'CareerBridge Password Updated',
+      message: 'Your CareerBridge password was successfully updated. If you did not perform this change, contact support immediately.',
+      sendEmailChannel: true,
+      sendSmsChannel: true,
     });
 
     return res.status(200).json({
       success: true,
-      message: 'Your password has been reset successfully. Please log in.',
+      message: 'Password reset successful! You can now log in with your new password.',
     });
   } catch (error) {
-    return next(error);
+    next(error);
   }
 };
 
+/**
+ * PUT /api/auth/preferences
+ */
 exports.updateNotificationPreferences = async (req, res, next) => {
   try {
-    const { emailNotifications, smsNotifications, promotionalConsent } = req.body;
+    const { emailTransactional, smsTransactional, promotionalOptIn } = req.body;
     const user = await User.findById(req.user._id);
-
-    if (typeof emailNotifications === 'boolean') {
-      user.notificationPreferences.emailNotifications = emailNotifications;
+    if (typeof emailTransactional === 'boolean') {
+      user.notificationPreferences.emailTransactional = emailTransactional;
     }
-    if (typeof smsNotifications === 'boolean') {
-      user.notificationPreferences.smsNotifications = smsNotifications;
+    if (typeof smsTransactional === 'boolean') {
+      user.notificationPreferences.smsTransactional = smsTransactional;
     }
-    if (typeof promotionalConsent === 'boolean') {
-      user.notificationPreferences.promotionalConsent = promotionalConsent;
+    if (typeof promotionalOptIn === 'boolean') {
+      user.notificationPreferences.promotionalOptIn = promotionalOptIn;
     }
-
     await user.save({ validateBeforeSave: false });
+
     return res.status(200).json({
       success: true,
       message: 'Notification preferences updated.',
       notificationPreferences: user.notificationPreferences,
     });
   } catch (error) {
-    return next(error);
-  }
-};
-
-exports.changePassword = async (req, res, next) => {
-  try {
-    const { currentPassword, newPassword } = req.body;
-    if (!currentPassword || !newPassword || newPassword.length < 8) {
-      return res.status(400).json({
-        success: false,
-        message: 'Current password and a valid new password (min 8 chars) are required.',
-      });
-    }
-
-    const user = await User.findById(req.user._id).select('+password');
-    const isMatch = await user.comparePassword(currentPassword);
-    if (!isMatch) {
-      return res.status(400).json({
-        success: false,
-        message: 'Current password is incorrect.',
-      });
-    }
-
-    user.password = newPassword;
-    await user.save();
-
-    return res.status(200).json({
-      success: true,
-      message: 'Password updated successfully.',
-    });
-  } catch (error) {
-    return next(error);
+    next(error);
   }
 };

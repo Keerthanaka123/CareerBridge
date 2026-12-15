@@ -1,47 +1,43 @@
 require('dotenv').config();
-const mongoose = require('mongoose');
 const connectDB = require('../config/db');
 const User = require('../models/User');
-const { normalizeIndianPhone } = require('../utils/phoneUtils');
+const { normalizeIndianPhone } = require('../validators/authValidators');
 
-/**
- * Secure Admin Seeding Script.
- * Usage: npm run seed:admin
- */
-const seedAdmin = async () => {
+async function seedAdmin() {
   try {
     await connectDB();
+    const name = process.env.ADMIN_SEED_NAME || 'CareerBridge Administrator';
+    const email = (process.env.ADMIN_SEED_EMAIL || 'admin@careerbridge.edu').trim().toLowerCase();
+    const rawPhone = process.env.ADMIN_SEED_PHONE || '9876543210';
+    const phone = normalizeIndianPhone(rawPhone) || '+919876543210';
+    const password = process.env.ADMIN_SEED_PASSWORD || 'Admin@12345';
 
-    const adminName = process.env.ADMIN_NAME || 'CareerBridge Admin';
-    const adminEmail = (process.env.ADMIN_EMAIL || 'admin@careerbridge.in').trim().toLowerCase();
-    const adminPhone = normalizeIndianPhone(process.env.ADMIN_PHONE || '9876501234') || '+919876501234';
-    const adminPassword = process.env.ADMIN_PASSWORD || 'Admin@12345';
-
-    const existing = await User.findOne({ email: adminEmail });
+    const existing = await User.findOne({ email });
     if (existing) {
-      console.log(`Admin account already exists: ${adminEmail}`);
-      await mongoose.disconnect();
-      return;
+      if (existing.role !== 'admin') {
+        existing.role = 'admin';
+        await existing.save({ validateBeforeSave: false });
+      }
+      console.log(`Admin account already exists: ${email}`);
+      process.exit(0);
     }
 
     await User.create({
-      fullName: adminName,
-      email: adminEmail,
-      phone: adminPhone,
-      password: adminPassword,
+      fullName: name,
+      email,
+      phone,
+      password,
       role: 'admin',
-      termsAccepted: true,
       isActive: true,
+      acceptedTermsAt: new Date(),
     });
 
-    console.log(`Secure Admin created successfully!`);
-    console.log(`Email: ${adminEmail}`);
-    console.log('Please change the default password after your first login.');
-    await mongoose.disconnect();
+    console.log(`Initial Admin seeded successfully: ${email}`);
+    process.exit(0);
   } catch (error) {
-    console.error('Admin seeding failed:', error.message);
+    console.error('Admin seed failed:', error.message);
     process.exit(1);
   }
-};
+}
 
 seedAdmin();

@@ -1,89 +1,82 @@
-import React, { createContext, useCallback, useEffect, useState } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import api from '../services/api';
-import { useToast } from './ToastContext';
 
-export const AuthContext = createContext(null);
+const AuthContext = createContext(null);
 
-export const AuthProvider = ({ children }) => {
-  const toast = useToast();
+export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => {
+    const saved = localStorage.getItem('cb_user') || sessionStorage.getItem('cb_user');
     try {
-      const saved = localStorage.getItem('cb_user');
       return saved ? JSON.parse(saved) : null;
     } catch {
       return null;
     }
   });
-  const [token, setToken] = useState(() => localStorage.getItem('cb_token'));
-  const [loading, setLoading] = useState(Boolean(localStorage.getItem('cb_token')));
+  const [profile, setProfile] = useState(null);
+  const [loading, setLoading] = useState(true);
 
-  const logout = useCallback((silent = false) => {
-    localStorage.removeItem('cb_token');
-    localStorage.removeItem('cb_user');
-    setToken(null);
-    setUser(null);
-    if (!silent) {
-      toast?.info('You have been logged out.');
-    }
-  }, [toast]);
-
-  const fetchCurrentUser = useCallback(async () => {
-    const storedToken = localStorage.getItem('cb_token');
-    if (!storedToken) {
+  const refreshMe = useCallback(async () => {
+    const token = localStorage.getItem('cb_token') || sessionStorage.getItem('cb_token');
+    if (!token) {
+      setUser(null);
+      setProfile(null);
       setLoading(false);
       return;
     }
     try {
-      const res = await api.get('/auth/me');
-      setUser(res.data.user);
-      localStorage.setItem('cb_user', JSON.stringify(res.data.user));
+      const { data } = await api.get('/auth/me');
+      setUser(data.user);
+      setProfile(data.profile);
+      const storage = localStorage.getItem('cb_token') ? localStorage : sessionStorage;
+      storage.setItem('cb_user', JSON.stringify(data.user));
     } catch {
-      logout(true);
+      localStorage.removeItem('cb_token');
+      localStorage.removeItem('cb_user');
+      sessionStorage.removeItem('cb_token');
+      sessionStorage.removeItem('cb_user');
+      setUser(null);
+      setProfile(null);
     } finally {
       setLoading(false);
     }
-  }, [logout]);
+  }, []);
 
   useEffect(() => {
-    fetchCurrentUser();
-  }, [fetchCurrentUser]);
+    refreshMe();
+  }, [refreshMe]);
 
-  useEffect(() => {
-    const handleExpired = () => {
-      setToken(null);
-      setUser(null);
-      toast?.error('Session expired. Please log in again.');
-    };
-    window.addEventListener('cb-session-expired', handleExpired);
-    return () => window.removeEventListener('cb-session-expired', handleExpired);
-  }, [toast]);
+  const login = async ({ email, password, rememberMe }) => {
+    const { data } = await api.post('/auth/login', { email, password, rememberMe });
+    const storage = rememberMe ? localStorage : sessionStorage;
+    const otherStorage = rememberMe ? sessionStorage : localStorage;
+    otherStorage.removeItem('cb_token');
+    otherStorage.removeItem('cb_user');
 
-  const loginSuccess = (newToken, userData) => {
-    localStorage.setItem('cb_token', newToken);
-    localStorage.setItem('cb_user', JSON.stringify(userData));
-    setToken(newToken);
-    setUser(userData);
+    storage.setItem('cb_token', data.token);
+    storage.setItem('cb_user', JSON.stringify(data.user));
+    setUser(data.user);
+    await refreshMe();
+    return data.user;
   };
 
-  const updateUser = (updated) => {
-    setUser(updated);
-    localStorage.setItem('cb_user', JSON.stringify(updated));
+  const logout = () => {
+    localStorage.removeItem('cb_token');
+    localStorage.removeItem('cb_user');
+    sessionStorage.removeItem('cb_token');
+    sessionStorage.removeItem('cb_user');
+    setUser(null);
+    setProfile(null);
   };
 
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        token,
-        loading,
-        isAuthenticated: Boolean(token && user),
-        loginSuccess,
-        logout,
-        updateUser,
-        refreshUser: fetchCurrentUser,
-      }}
-    >
+    <AuthContext.Provider value={{ user, profile, loading, login, logout, refreshMe }}>
       {children}
     </AuthContext.Provider>
   );
-};
+}
+
+export function useAuth() {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
+  return ctx;
+}

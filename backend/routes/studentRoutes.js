@@ -1,16 +1,14 @@
 const express = require('express');
+const router = express.Router();
 const studentController = require('../controllers/studentController');
 const { protect, authorize } = require('../middleware/authMiddleware');
-const { uploadAvatar } = require('../middleware/uploadMiddleware');
-
-const router = express.Router();
 
 router.use(protect, authorize('student'));
 
-router.get('/dashboard', studentController.getStudentDashboard);
+router.get('/dashboard', studentController.getDashboard);
 router.get('/performance', studentController.getPerformanceAnalytics);
-router.get('/profile', studentController.getStudentProfile);
-router.put('/profile', studentController.updateStudentProfile);
-router.post('/avatar', uploadAvatar.single('avatar'), studentController.uploadStudentAvatar);
+router.get('/profile', studentController.getProfile);
+router.put('/profile', studentController.updateProfile);
+router.get('/downloads', studentController.getMyDownloads);
 
 module.exports = router;

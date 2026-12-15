@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 
 const learningProgressSchema = new mongoose.Schema(
   {
-    student: {
+    user: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
       required: true,
@@ -20,11 +20,7 @@ const learningProgressSchema = new mongoose.Schema(
         ref: 'Lesson',
       },
     ],
-    totalLessons: {
-      type: Number,
-      default: 0,
-    },
-    completionPercentage: {
+    progressPercent: {
       type: Number,
       default: 0,
       min: 0,
@@ -33,18 +29,21 @@ const learningProgressSchema = new mongoose.Schema(
     isCompleted: {
       type: Boolean,
       default: false,
+      index: true,
+    },
+    lastAccessedLesson: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Lesson',
     },
     completedAt: {
       type: Date,
     },
-    lastAccessedAt: {
-      type: Date,
-      default: Date.now,
-    },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+  }
 );
 
-learningProgressSchema.index({ student: 1, module: 1 }, { unique: true });
+learningProgressSchema.index({ user: 1, module: 1 }, { unique: true });
 
 module.exports = mongoose.model('LearningProgress', learningProgressSchema);

@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 
 const testAttemptSchema = new mongoose.Schema(
   {
-    student: {
+    user: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
       required: true,
@@ -14,18 +14,22 @@ const testAttemptSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    status: {
+      type: String,
+      enum: ['in_progress', 'submitted', 'auto_submitted'],
+      default: 'in_progress',
+    },
     startedAt: {
       type: Date,
       required: true,
       default: Date.now,
     },
+    expiresAt: {
+      type: Date,
+      required: true,
+    },
     submittedAt: {
       type: Date,
-    },
-    status: {
-      type: String,
-      enum: ['in_progress', 'submitted', 'auto_submitted'],
-      default: 'in_progress',
     },
     answers: [
       {
@@ -41,21 +45,23 @@ const testAttemptSchema = new mongoose.Schema(
     correctCount: { type: Number, default: 0 },
     incorrectCount: { type: Number, default: 0 },
     unansweredCount: { type: Number, default: 0 },
-    accuracy: { type: Number, default: 0 },
+    accuracyPercent: { type: Number, default: 0 },
     timeTakenSeconds: { type: Number, default: 0 },
     topicBreakdown: [
       {
-        topic: { type: String },
-        total: { type: Number },
-        correct: { type: Number },
-        accuracy: { type: Number },
+        topic: String,
+        correct: Number,
+        total: Number,
+        accuracyPercent: Number,
       },
     ],
     improvementSuggestions: [{ type: String }],
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+  }
 );
 
-testAttemptSchema.index({ student: 1, createdAt: -1 });
+testAttemptSchema.index({ user: 1, test: 1, createdAt: -1 });
 
 module.exports = mongoose.model('TestAttempt', testAttemptSchema);

@@ -7,33 +7,35 @@ const testSchema = new mongoose.Schema(
       required: [true, 'Test title is required'],
       trim: true,
     },
+    type: {
+      type: String,
+      enum: [
+        'Aptitude Test',
+        'Technical Test',
+        'Programming Assessment',
+        'Logical Reasoning Test',
+        'Full-Length Placement Test',
+      ],
+      required: true,
+      index: true,
+    },
     description: {
       type: String,
       trim: true,
       default: '',
     },
-    type: {
-      type: String,
-      enum: [
-        'Aptitude',
-        'Technical',
-        'Programming',
-        'Logical Reasoning',
-        'Full-Length Placement',
+    instructions: {
+      type: [String],
+      default: [
+        'Read each question carefully before selecting your answer.',
+        'You can mark questions for review and navigate freely before submitting.',
+        'The test will auto-submit when the countdown timer reaches zero.',
       ],
-      required: true,
-      index: true,
-    },
-    difficulty: {
-      type: String,
-      enum: ['Easy', 'Medium', 'Hard', 'Mixed'],
-      default: 'Mixed',
     },
     durationMinutes: {
       type: Number,
       required: true,
       min: 5,
-      max: 240,
       default: 30,
     },
     totalMarks: {
@@ -41,11 +43,9 @@ const testSchema = new mongoose.Schema(
       required: true,
       min: 1,
     },
-    passingPercentage: {
+    passingPercent: {
       type: Number,
-      default: 40,
-      min: 1,
-      max: 100,
+      default: 50,
     },
     questions: [
       {
@@ -62,17 +62,25 @@ const testSchema = new mongoose.Schema(
       default: 0,
       min: 0,
     },
-    isAvailable: {
+    isPublished: {
       type: Boolean,
       default: true,
       index: true,
+    },
+    availableFrom: {
+      type: Date,
+    },
+    availableUntil: {
+      type: Date,
     },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
     },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+  }
 );
 
 module.exports = mongoose.model('Test', testSchema);

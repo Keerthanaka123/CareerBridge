@@ -7,11 +7,6 @@ const quizSchema = new mongoose.Schema(
       required: [true, 'Quiz title is required'],
       trim: true,
     },
-    description: {
-      type: String,
-      trim: true,
-      default: '',
-    },
     category: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Category',
@@ -27,6 +22,11 @@ const quizSchema = new mongoose.Schema(
       type: String,
       enum: ['Easy', 'Medium', 'Hard', 'Mixed'],
       default: 'Mixed',
+    },
+    description: {
+      type: String,
+      trim: true,
+      default: '',
     },
     questions: [
       {
@@ -48,7 +48,9 @@ const quizSchema = new mongoose.Schema(
       ref: 'User',
     },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+  }
 );
 
 module.exports = mongoose.model('Quiz', quizSchema);

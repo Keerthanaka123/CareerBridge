@@ -1,33 +1,22 @@
 const express = require('express');
+const router = express.Router();
 const mentorController = require('../controllers/mentorController');
 const { protect, authorize } = require('../middleware/authMiddleware');
-const { uploadAvatar } = require('../middleware/uploadMiddleware');
+const { uploadImage } = require('../middleware/uploadMiddleware');
 
-const router = express.Router();
+// Public / Student discovery routes
+router.get('/discover', mentorController.discoverMentors);
+router.get('/public/:id', mentorController.getMentorPublicProfile);
 
-// Public / Student discovery (only approved mentors)
-router.get('/', mentorController.listApprovedMentors);
-router.get('/dashboard', protect, authorize('mentor'), mentorController.getMentorDashboard);
-router.put('/profile', protect, authorize('mentor'), mentorController.updateMentorProfile);
-router.post(
-  '/avatar',
-  protect,
-  authorize('mentor'),
-  uploadAvatar.single('avatar'),
-  mentorController.uploadMentorAvatar
-);
-
-// Bookings
-router.post('/bookings', protect, authorize('student'), mentorController.createBooking);
-router.get('/bookings/my', protect, authorize('student', 'mentor'), mentorController.getMyBookings);
-router.patch(
-  '/bookings/:id/status',
-  protect,
-  authorize('student', 'mentor', 'admin'),
-  mentorController.updateBookingStatus
-);
-
-// Mentor details (keep after static routes)
-router.get('/:id', mentorController.getMentorDetails);
+// Mentor portal protected routes
+router.use(protect, authorize('mentor'));
+router.get('/dashboard', mentorController.getMentorDashboard);
+router.put('/profile', mentorController.updateMentorProfile);
+router.post('/profile/avatar', uploadImage.single('avatar'), mentorController.uploadMentorAvatar);
+router.post('/services', mentorController.addService);
+router.delete('/services/:serviceId', mentorController.deleteService);
+router.post('/slots', mentorController.addAvailableSlot);
+router.delete('/slots/:slotId', mentorController.deleteAvailableSlot);
+router.put('/bookings/:bookingId/status', mentorController.updateBookingStatus);
 
 module.exports = router;

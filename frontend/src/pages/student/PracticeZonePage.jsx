@@ -1,217 +1,163 @@
-import React, { useEffect, useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { HelpCircle, CheckCircle2, XCircle, RotateCcw, Shuffle, Play } from 'lucide-react';
+import { CheckCircle2, RotateCcw, Play, History, Shuffle } from 'lucide-react';
 import DashboardLayout from '../../components/layout/DashboardLayout';
-import PublicNavbar from '../../components/layout/PublicNavbar';
-import Footer from '../../components/layout/Footer';
-import Card from '../../components/common/Card';
-import Button from '../../components/common/Button';
-import Badge from '../../components/common/Badge';
-import LoadingSpinner from '../../components/common/LoadingSpinner';
+import Navbar from '../../components/layout/Navbar';
+import { Card, Badge, Button, Select, LoadingSpinner, EmptyState } from '../../components/common/UI';
 import api from '../../services/api';
-import { useAuth } from '../../hooks/useAuth';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 
-const PracticeZonePage = ({ publicMode = false }) => {
-  const { isAuthenticated, user } = useAuth();
-  const navigate = useNavigate();
-  const toast = useToast();
+function Wrapper({ title, children }) {
+  const { user } = useAuth();
+  if (user) return <DashboardLayout title={title}>{children}</DashboardLayout>;
+  return (
+    <div className="min-h-screen flex flex-col bg-[#FAF7F2]">
+      <Navbar />
+      <main className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8">{children}</main>
+    </div>
+  );
+}
 
-  const [categories, setCategories] = useState([]);
+export default function PracticeZonePage() {
+  const { user } = useAuth();
+  const { showToast } = useToast();
+  const navigate = useNavigate();
+
   const [topics, setTopics] = useState([]);
   const [quizzes, setQuizzes] = useState([]);
-  const [attempts, setAttempts] = useState([]);
-  const [selectedCat, setSelectedCat] = useState('');
-  const [selectedTopic, setSelectedTopic] = useState('All');
-  const [difficulty, setDifficulty] = useState('All');
+  const [history, setHistory] = useState([]);
+  const [selectedCategory, setSelectedCategory] = useState('');
+  const [selectedTopic, setSelectedTopic] = useState('');
+  const [difficulty, setDifficulty] = useState('Mixed');
   const [loading, setLoading] = useState(true);
 
-  const [activeSession, setActiveSession] = useState(null);
-  const [selectedAnswers, setSelectedAnswers] = useState({});
+  // Active quiz state
+  const [activeQuiz, setActiveQuiz] = useState(null);
+  const [answers, setAnswers] = useState({});
+  const [startedAt, setStartedAt] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState(null);
-  const [startTime, setStartTime] = useState(null);
 
-  const loadData = async () => {
+  const loadTopics = async () => {
     setLoading(true);
     try {
-      const [catRes, quizRes, topicRes] = await Promise.all([
-        api.get('/academy/categories'),
-        api.get('/practice/quizzes'),
-        api.get('/practice/topics'),
-      ]);
-      setCategories(catRes.data.categories || []);
-      setQuizzes(quizRes.data.quizzes || []);
-      setTopics(topicRes.data.topics || []);
-
-      if (isAuthenticated && user?.role === 'student') {
-        const attRes = await api.get('/practice/attempts');
-        setAttempts(attRes.data.attempts || []);
+      const { data } = await api.get('/practice/topics');
+      setTopics(data.topics || []);
+      setQuizzes(data.quizzes || []);
+      if (user) {
+        const histRes = await api.get('/practice/history');
+        setHistory(histRes.data.attempts || []);
       }
-    } catch {
-      // ignore
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadData();
-  }, [isAuthenticated, user?.role]);
+    loadTopics();
+  }, [user]);
 
-  const startSession = async (params) => {
-    if (!isAuthenticated) {
-      toast.info('Please log in to start a practice quiz and track your score.');
+  const categories = Array.from(
+    new Map(topics.map((t) => [t.categoryId, { id: t.categoryId, name: t.categoryName }])).values()
+  );
+  const filteredTopics = selectedCategory
+    ? topics.filter((t) => t.categoryId === selectedCategory)
+    : topics;
+
+  const startQuiz = async (opts = {}) => {
+    if (!user) {
+      showToast('Please log in to take practice quizzes and track your scores.', 'info');
       navigate('/login');
       return;
     }
     try {
-      const res = await api.get('/practice/session/start', { params });
-      if (!res.data.session.questions.length) {
-        toast.info('No questions matched those filters. Try selecting "All".');
-        return;
-      }
-      setActiveSession(res.data.session);
-      setSelectedAnswers({});
-      setResult(null);
-      setStartTime(Date.now());
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Could not start quiz session.');
-    }
-  };
-
-  const handleSubmitQuiz = async () => {
-    const answersPayload = activeSession.questions.map((q) => ({
-      questionId: q._id,
-      selectedOptionIndex:
-        selectedAnswers[q._id] !== undefined ? selectedAnswers[q._id] : -1,
-    }));
-    const timeTakenSeconds = Math.max(1, Math.round((Date.now() - startTime) / 1000));
-
-    try {
-      const res = await api.post('/practice/session/submit', {
-        quizId: activeSession.quizId,
-        mode: activeSession.mode,
-        topic: activeSession.topic,
-        answers: answersPayload,
-        timeTakenSeconds,
+      const { data } = await api.post('/practice/start', {
+        quizId: opts.quizId,
+        categoryId: opts.categoryId || selectedCategory || undefined,
+        topic: opts.topic || selectedTopic || undefined,
+        difficulty,
+        mode: opts.mode || 'topic',
+        limit: 10,
       });
-      setResult(res.data);
-      toast.success(`Quiz submitted! You scored ${res.data.attempt.scorePercentage}%.`);
-      loadData();
+      setActiveQuiz({
+        title: data.quizTitle,
+        questions: data.questions,
+        categoryId: opts.categoryId || selectedCategory,
+        topic: opts.topic || selectedTopic || data.quizTitle,
+        quizId: opts.quizId,
+      });
+      setAnswers({});
+      setResult(null);
+      setStartedAt(Date.now());
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to submit quiz.');
+      showToast(err?.response?.data?.message || 'No questions matched your selection.', 'error');
     }
   };
 
-  const body = loading ? (
-    <LoadingSpinner label="Loading Practice Zone..." />
-  ) : activeSession ? (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <Badge tone="gold">{activeSession.topic}</Badge>
-          <h2 className="text-xl font-bold text-navy-900 mt-1">{activeSession.title}</h2>
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            setActiveSession(null);
-            setResult(null);
-          }}
-        >
-          Exit Practice
-        </Button>
-      </div>
+  const submitQuiz = async () => {
+    if (!activeQuiz) return;
+    setSubmitting(true);
+    try {
+      const elapsedSeconds = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+      const payload = {
+        quizId: activeQuiz.quizId,
+        categoryId: activeQuiz.categoryId,
+        topic: activeQuiz.topic,
+        difficulty,
+        timeTakenSeconds: elapsedSeconds,
+        answers: activeQuiz.questions.map((q) => ({
+          questionId: q._id,
+          selectedOptionIndex: answers[q._id] ?? -1,
+        })),
+      };
+      const { data } = await api.post('/practice/submit', payload);
+      setResult(data);
+      showToast(`Quiz submitted! Score: ${data.attempt.scorePercent}%`, 'success');
+      loadTopics();
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Failed to submit quiz.', 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
-      {result ? (
-        <div className="space-y-5">
-          <Card className="navy-gradient text-white flex flex-wrap items-center justify-between gap-4">
+  return (
+    <Wrapper title="Practice Zone">
+      {loading ? (
+        <LoadingSpinner />
+      ) : activeQuiz && !result ? (
+        <div className="max-w-3xl mx-auto space-y-5">
+          <Card className="flex items-center justify-between">
             <div>
-              <p className="text-xs uppercase tracking-wider text-gold-300 font-semibold">
-                Practice Result
-              </p>
-              <h3 className="text-3xl font-bold mt-1">
-                {result.attempt.correctCount} / {result.attempt.totalQuestions} Correct (
-                {result.attempt.scorePercentage}%)
-              </h3>
-              <p className="text-sm text-ivory-200 mt-1">
-                Time taken: {result.attempt.timeTakenSeconds} seconds
-              </p>
+              <Badge tone="gold">{difficulty}</Badge>
+              <h2 className="text-xl font-bold text-[#0B1D3A] mt-1">{activeQuiz.title}</h2>
             </div>
-            <Button
-              variant="gold"
-              onClick={() => startSession({ quizId: activeSession.quizId, mode: activeSession.mode, topic: activeSession.topic })}
-            >
-              <RotateCcw className="w-4 h-4" /> Retry Quiz
+            <Button variant="ghost" size="sm" onClick={() => setActiveQuiz(null)}>
+              Exit Quiz
             </Button>
           </Card>
 
-          <div className="space-y-4">
-            {result.review.map((item, idx) => (
-              <Card key={item.questionId}>
-                <div className="flex items-start justify-between gap-3">
-                  <p className="font-semibold text-navy-900">
-                    Q{idx + 1}. {item.questionText}
-                  </p>
-                  {item.isCorrect ? (
-                    <Badge tone="green">
-                      <CheckCircle2 className="w-3.5 h-3.5" /> Correct
-                    </Badge>
-                  ) : (
-                    <Badge tone="red">
-                      <XCircle className="w-3.5 h-3.5" /> Incorrect
-                    </Badge>
-                  )}
-                </div>
-                <div className="mt-3 space-y-1.5 text-sm">
-                  {item.options.map((opt, optIdx) => (
-                    <div
-                      key={optIdx}
-                      className={`px-3 py-2 rounded-lg border ${
-                        optIdx === item.correctOptionIndex
-                          ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold'
-                          : optIdx === item.selectedOptionIndex
-                          ? 'bg-rose-50 border-rose-300 text-rose-900'
-                          : 'bg-ivory-50 border-ivory-200 text-charcoal-700'
-                      }`}
-                    >
-                      {opt}
-                    </div>
-                  ))}
-                </div>
-                <p className="mt-3 text-xs text-charcoal-600 bg-ivory-100 p-3 rounded-lg">
-                  <strong>Explanation:</strong> {item.explanation}
-                </p>
-              </Card>
-            ))}
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-4">
-          {activeSession.questions.map((q, idx) => (
-            <Card key={q._id}>
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-bold uppercase text-gold-600">
-                  Question {idx + 1} · {q.difficulty}
-                </span>
-                <Badge tone="slate">{q.topic}</Badge>
+          {activeQuiz.questions.map((q, idx) => (
+            <Card key={q._id} className="space-y-3">
+              <div className="flex items-center justify-between text-xs text-slate-500">
+                <span>Question {idx + 1} of {activeQuiz.questions.length}</span>
+                <Badge tone="navy">{q.difficulty}</Badge>
               </div>
-              <p className="font-semibold text-navy-900 mb-3">{q.questionText}</p>
-              <div className="grid sm:grid-cols-2 gap-2.5">
-                {q.options.map((opt, optIdx) => (
+              <p className="font-semibold text-[#0B1D3A]">{q.questionText}</p>
+              <div className="space-y-2">
+                {q.options.map((opt, oIdx) => (
                   <button
-                    key={optIdx}
+                    key={oIdx}
                     type="button"
-                    onClick={() =>
-                      setSelectedAnswers((prev) => ({ ...prev, [q._id]: optIdx }))
-                    }
-                    className={`text-left px-4 py-2.5 rounded-xl border text-sm transition-all ${
-                      selectedAnswers[q._id] === optIdx
-                        ? 'bg-navy-900 text-white border-navy-900 font-semibold'
-                        : 'bg-ivory-50 text-charcoal-800 border-ivory-300 hover:border-gold-400'
+                    onClick={() => setAnswers({ ...answers, [q._id]: oIdx })}
+                    className={`w-full p-3 rounded-xl border text-left text-sm transition cursor-pointer ${
+                      answers[q._id] === oIdx
+                        ? 'bg-[#0B1D3A] text-white border-[#0B1D3A]'
+                        : 'bg-white border-[#E2D9C8] hover:border-[#C59B27]'
                     }`}
                   >
+                    <span className="font-semibold mr-2">{String.fromCharCode(65 + oIdx)}.</span>
                     {opt}
                   </button>
                 ))}
@@ -220,179 +166,186 @@ const PracticeZonePage = ({ publicMode = false }) => {
           ))}
 
           <div className="flex justify-end">
-            <Button variant="gold" size="lg" onClick={handleSubmitQuiz}>
-              Submit Practice Quiz
+            <Button variant="gold" size="lg" loading={submitting} onClick={submitQuiz}>
+              <CheckCircle2 className="w-4 h-4" /> Submit Quiz
             </Button>
           </div>
         </div>
-      )}
-    </div>
-  ) : (
-    <div className="space-y-6">
-      {/* Custom Topic / Random Practice Launcher */}
-      <Card>
-        <h2 className="text-lg font-bold text-navy-900 mb-4">Custom Topic or Random MCQ Practice</h2>
-        <div className="grid sm:grid-cols-3 gap-4 mb-4">
-          <div>
-            <label className="block text-xs font-semibold text-charcoal-600 mb-1">Category</label>
-            <select
-              value={selectedCat}
-              onChange={(e) => setSelectedCat(e.target.value)}
-              className="w-full rounded-xl border border-ivory-300 bg-ivory-50 px-3 py-2.5 text-sm"
-            >
-              <option value="">All Categories</option>
-              {categories.map((c) => (
-                <option key={c._id} value={c._id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-charcoal-600 mb-1">Topic</label>
-            <select
-              value={selectedTopic}
-              onChange={(e) => setSelectedTopic(e.target.value)}
-              className="w-full rounded-xl border border-ivory-300 bg-ivory-50 px-3 py-2.5 text-sm"
-            >
-              <option value="All">All Topics</option>
-              {topics.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-charcoal-600 mb-1">Difficulty</label>
-            <select
-              value={difficulty}
-              onChange={(e) => setDifficulty(e.target.value)}
-              className="w-full rounded-xl border border-ivory-300 bg-ivory-50 px-3 py-2.5 text-sm"
-            >
-              <option value="All">All Levels</option>
-              <option value="Easy">Easy</option>
-              <option value="Medium">Medium</option>
-              <option value="Hard">Hard</option>
-            </select>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap gap-3">
-          <Button
-            variant="primary"
-            onClick={() =>
-              startSession({
-                categoryId: selectedCat,
-                topic: selectedTopic,
-                difficulty,
-                mode: 'topic_practice',
-              })
-            }
-          >
-            <Play className="w-4 h-4" /> Start Topic Practice
-          </Button>
-          <Button
-            variant="gold"
-            onClick={() =>
-              startSession({
-                difficulty,
-                mode: 'random_practice',
-                limit: 10,
-              })
-            }
-          >
-            <Shuffle className="w-4 h-4" /> Random 10-Question Challenge
-          </Button>
-        </div>
-      </Card>
-
-      {/* Curated Quizzes */}
-      <div>
-        <h2 className="text-lg font-bold text-navy-900 mb-4">Curated Topic Quizzes</h2>
-        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {quizzes.map((q) => (
-            <Card key={q._id} hover className="flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <Badge tone="navy">{q.category?.name}</Badge>
-                  <Badge tone="gold">{q.difficulty}</Badge>
-                </div>
-                <h3 className="font-bold text-navy-900">{q.title}</h3>
-                <p className="text-sm text-charcoal-500 mt-1 mb-4">{q.description}</p>
-              </div>
-              <div className="flex items-center justify-between pt-3 border-t border-ivory-200">
-                <span className="text-xs text-charcoal-500">
-                  {q.questionCount} Qs · {q.timeLimitMinutes} mins
-                </span>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => startSession({ quizId: q._id })}
-                >
-                  Start Quiz
-                </Button>
-              </div>
-            </Card>
-          ))}
-        </div>
-      </div>
-
-      {/* Attempt History */}
-      {isAuthenticated && attempts.length > 0 && (
-        <Card>
-          <h2 className="text-lg font-bold text-navy-900 mb-4">Recent Quiz Attempts</h2>
-          <div className="space-y-2.5">
-            {attempts.slice(0, 6).map((a) => (
-              <div
-                key={a._id}
-                className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-ivory-50 border border-ivory-200 text-sm"
+      ) : result ? (
+        <div className="max-w-3xl mx-auto space-y-6">
+          <Card className="cb-navy-gradient text-white text-center space-y-3 py-8">
+            <Badge tone="gold">Quiz Result</Badge>
+            <h2 className="text-3xl font-bold">{result.attempt.scorePercent}% Score</h2>
+            <p className="text-sm text-slate-200">
+              You answered {result.attempt.correctCount} out of {result.attempt.totalQuestions}{' '}
+              questions correctly in {result.attempt.timeTakenSeconds}s.
+            </p>
+            <div className="flex justify-center gap-3 pt-2">
+              <Button variant="gold" size="sm" onClick={() => startQuiz({ topic: activeQuiz.topic })}>
+                <RotateCcw className="w-4 h-4" /> Retry Quiz
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="!bg-white/10 !text-white !border-white/25"
+                onClick={() => {
+                  setActiveQuiz(null);
+                  setResult(null);
+                }}
               >
-                <div>
-                  <p className="font-semibold text-navy-900">{a.quiz?.title || a.topic}</p>
-                  <p className="text-xs text-charcoal-500">
-                    {new Date(a.createdAt).toLocaleString('en-IN')} · {a.timeTakenSeconds}s
-                  </p>
+                Back to Topics
+              </Button>
+            </div>
+          </Card>
+
+          <div className="space-y-4">
+            {result.reviewItems.map((item, idx) => (
+              <Card key={item.questionId} className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-500">Question {idx + 1}</span>
+                  <Badge tone={item.isCorrect ? 'green' : 'red'}>
+                    {item.isCorrect ? 'Correct' : 'Incorrect'}
+                  </Badge>
                 </div>
-                <Badge tone={a.scorePercentage >= 70 ? 'green' : 'amber'}>
-                  {a.correctCount}/{a.totalQuestions} ({a.scorePercentage}%)
-                </Badge>
-              </div>
+                <p className="font-semibold text-[#0B1D3A]">{item.questionText}</p>
+                <div className="space-y-1.5 text-sm">
+                  {item.options.map((opt, oIdx) => (
+                    <div
+                      key={oIdx}
+                      className={`p-2.5 rounded-lg border ${
+                        oIdx === item.correctOptionIndex
+                          ? 'bg-emerald-50 border-emerald-400 text-emerald-900 font-medium'
+                          : oIdx === item.selectedOptionIndex && !item.isCorrect
+                          ? 'bg-rose-50 border-rose-400 text-rose-900'
+                          : 'bg-white border-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {opt}
+                    </div>
+                  ))}
+                </div>
+                <p className="text-xs bg-[#FAF7F2] p-3 rounded-xl text-slate-700">
+                  <strong>Explanation:</strong> {item.explanation}
+                </p>
+              </Card>
             ))}
           </div>
-        </Card>
+        </div>
+      ) : (
+        <div className="space-y-6">
+          <Card className="space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h2 className="text-xl font-bold text-[#0B1D3A]">Configure Practice Quiz</h2>
+                <p className="text-sm text-slate-500">
+                  Select a category, topic, and difficulty—or launch a random mixed drill.
+                </p>
+              </div>
+              <Button variant="gold" onClick={() => startQuiz({ mode: 'random' })}>
+                <Shuffle className="w-4 h-4" /> Random Mixed Quiz
+              </Button>
+            </div>
+
+            <div className="grid sm:grid-cols-3 gap-4">
+              <Select
+                label="Category"
+                value={selectedCategory}
+                onChange={(e) => {
+                  setSelectedCategory(e.target.value);
+                  setSelectedTopic('');
+                }}
+              >
+                <option value="">All Categories</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </Select>
+              <Select
+                label="Topic"
+                value={selectedTopic}
+                onChange={(e) => setSelectedTopic(e.target.value)}
+              >
+                <option value="">All Topics</option>
+                {filteredTopics.map((t, i) => (
+                  <option key={i} value={t.topic}>
+                    {t.topic} ({t.totalQuestions} Qs)
+                  </option>
+                ))}
+              </Select>
+              <Select
+                label="Difficulty"
+                value={difficulty}
+                onChange={(e) => setDifficulty(e.target.value)}
+              >
+                <option value="Mixed">Mixed</option>
+                <option value="Easy">Easy</option>
+                <option value="Medium">Medium</option>
+                <option value="Hard">Hard</option>
+              </Select>
+            </div>
+
+            <Button onClick={() => startQuiz({ mode: 'topic' })}>
+              <Play className="w-4 h-4" /> Start Custom Quiz
+            </Button>
+          </Card>
+
+          {/* Curated Quizzes */}
+          {quizzes.length > 0 && (
+            <div>
+              <h3 className="text-lg font-bold text-[#0B1D3A] mb-3">Curated Topic Quizzes</h3>
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {quizzes.map((qz) => (
+                  <Card key={qz._id} hover className="flex flex-col justify-between">
+                    <div>
+                      <Badge tone="navy">{qz.category?.name}</Badge>
+                      <h4 className="font-bold text-[#0B1D3A] mt-2">{qz.title}</h4>
+                      <p className="text-xs text-slate-500 mt-1">{qz.description}</p>
+                    </div>
+                    <Button
+                      size="sm"
+                      className="mt-4 w-full"
+                      onClick={() => startQuiz({ quizId: qz._id })}
+                    >
+                      Start Quiz ({qz.timeLimitMinutes}m)
+                    </Button>
+                  </Card>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Attempt History */}
+          {user && (
+            <Card className="space-y-4">
+              <h3 className="text-lg font-bold text-[#0B1D3A] flex items-center gap-2">
+                <History className="w-5 h-5 text-[#C59B27]" /> Recent Quiz Attempts
+              </h3>
+              {history.length === 0 ? (
+                <EmptyState title="No quiz attempts yet" description="Complete a quiz above to view your attempt history." />
+              ) : (
+                <div className="space-y-2">
+                  {history.map((h) => (
+                    <div
+                      key={h._id}
+                      className="p-3 rounded-xl border border-[#E8DFD0] flex items-center justify-between text-sm"
+                    >
+                      <div>
+                        <p className="font-semibold text-[#0B1D3A]">{h.quiz?.title || h.topic}</p>
+                        <p className="text-xs text-slate-500">
+                          {new Date(h.createdAt).toLocaleDateString('en-IN')} • {h.correctCount}/{h.totalQuestions} correct
+                        </p>
+                      </div>
+                      <Badge tone={h.scorePercent >= 70 ? 'green' : 'amber'}>{h.scorePercent}%</Badge>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          )}
+        </div>
       )}
-    </div>
+    </Wrapper>
   );
-
-  if (publicMode || !isAuthenticated || user?.role !== 'student') {
-    return (
-      <div className="min-h-screen flex flex-col bg-ivory-100">
-        <PublicNavbar />
-        <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-10">
-          <div className="mb-8">
-            <h1 className="font-serif text-3xl font-bold text-navy-900">Practice Zone: MCQs & Quizzes</h1>
-            <p className="text-charcoal-600 mt-1">
-              Test your skills with topic-wise MCQs, instant feedback, and detailed explanations.
-            </p>
-          </div>
-          {body}
-        </main>
-        <Footer />
-      </div>
-    );
-  }
-
-  return (
-    <DashboardLayout
-      title="Practice Zone"
-      subtitle="Topic-wise MCQs, random challenges, and detailed answer explanations"
-    >
-      {body}
-    </DashboardLayout>
-  );
-};
-
-export default PracticeZonePage;
+}

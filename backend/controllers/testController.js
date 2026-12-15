@@ -2,287 +2,313 @@ const Test = require('../models/Test');
 const TestAttempt = require('../models/TestAttempt');
 const StudentProfile = require('../models/StudentProfile');
 
+/**
+ * GET /api/tests
+ * Lists published mock tests with user's unlock status and past attempt count.
+ */
 exports.getTests = async (req, res, next) => {
   try {
     const { type } = req.query;
-    const filter = {};
-    if (req.user?.role !== 'admin') filter.isAvailable = true;
-    if (type && type !== 'All') filter.type = type;
+    const filter = { isPublished: true };
+    if (type) filter.type = type;
 
-    const tests = await Test.find(filter).sort({ createdAt: -1 });
+    const tests = await Test.find(filter)
+      .select('-questions')
+      .sort({ createdAt: -1 })
+      .lean();
 
     let unlockedIds = new Set();
-    if (req.user?.role === 'student') {
-      const profile = await StudentProfile.findOne({ user: req.user._id });
-      unlockedIds = new Set((profile?.unlockedPremiumTests || []).map((id) => id.toString()));
+    let hasPremiumPass = false;
+    let attemptMap = {};
+
+    if (req.user) {
+      if (req.user.role === 'student') {
+        const sp = await StudentProfile.findOne({ user: req.user._id }).lean();
+        hasPremiumPass = Boolean(sp?.premiumAccess?.hasPremiumPass);
+        (sp?.premiumAccess?.unlockedTests || []).forEach((id) => unlockedIds.add(String(id)));
+      } else {
+        hasPremiumPass = true;
+      }
+
+      const attempts = await TestAttempt.find({ user: req.user._id })
+        .sort({ createdAt: -1 })
+        .lean();
+      attempts.forEach((att) => {
+        const tid = String(att.test);
+        if (!attemptMap[tid]) attemptMap[tid] = [];
+        attemptMap[tid].push({
+          _id: att._id,
+          status: att.status,
+          totalScore: att.totalScore,
+          maxScore: att.maxScore,
+          accuracyPercent: att.accuracyPercent,
+          createdAt: att.createdAt,
+        });
+      });
     }
 
-    const enriched = tests.map((t) => ({
-      _id: t._id,
-      title: t.title,
-      description: t.description,
-      type: t.type,
-      difficulty: t.difficulty,
-      durationMinutes: t.durationMinutes,
-      totalMarks: t.totalMarks,
-      passingPercentage: t.passingPercentage,
-      questionCount: t.questions.length,
-      isPremium: t.isPremium,
-      price: t.price,
-      isAvailable: t.isAvailable,
-      hasAccess: !t.isPremium || req.user?.role === 'admin' || unlockedIds.has(t._id.toString()),
+    const fullTests = await Test.find(filter).select('questions').lean();
+    const qCountMap = {};
+    fullTests.forEach((t) => {
+      qCountMap[String(t._id)] = t.questions.length;
+    });
+
+    const data = tests.map((t) => ({
+      ...t,
+      questionCount: qCountMap[String(t._id)] || 0,
+      hasAccess: !t.isPremium || hasPremiumPass || unlockedIds.has(String(t._id)),
+      userAttempts: attemptMap[String(t._id)] || [],
     }));
 
-    return res.status(200).json({ success: true, tests: enriched });
+    res.status(200).json({ success: true, tests: data });
   } catch (error) {
-    return next(error);
+    next(error);
   }
 };
 
+/**
+ * POST /api/tests/:id/start
+ * Starts (or resumes) a timed mock test attempt without exposing correct answers.
+ */
 exports.startTest = async (req, res, next) => {
   try {
-    const test = await Test.findById(req.params.id).populate({
-      path: 'questions',
-      select: '-correctOptionIndex -explanation',
-    });
+    const test = await Test.findById(req.params.id).populate(
+      'questions',
+      'topic difficulty questionText options marks'
+    );
 
-    if (!test || (!test.isAvailable && req.user.role !== 'admin')) {
-      return res.status(404).json({ success: false, message: 'Mock test not found or unavailable.' });
+    if (!test || !test.isPublished) {
+      return res.status(404).json({ success: false, message: 'Mock test not found.' });
     }
 
+    // Enforce premium access check
     if (test.isPremium && req.user.role === 'student') {
-      const profile = await StudentProfile.findOne({ user: req.user._id });
-      const unlocked = profile?.unlockedPremiumTests.some(
-        (id) => id.toString() === test._id.toString()
-      );
+      const sp = await StudentProfile.findOne({ user: req.user._id });
+      const unlocked =
+        sp?.premiumAccess?.hasPremiumPass ||
+        sp?.premiumAccess?.unlockedTests?.some((id) => String(id) === String(test._id));
       if (!unlocked) {
         return res.status(403).json({
           success: false,
-          message: 'This is a premium mock test. Complete payment to unlock.',
+          message: 'This is a premium mock test. Please complete payment to unlock it.',
         });
       }
     }
 
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + test.durationMinutes * 60 * 1000);
+
     const attempt = await TestAttempt.create({
-      student: req.user._id,
+      user: req.user._id,
       test: test._id,
-      startedAt: new Date(),
       status: 'in_progress',
+      startedAt: now,
+      expiresAt,
       maxScore: test.totalMarks,
+      answers: test.questions.map((q) => ({
+        question: q._id,
+        selectedOptionIndex: -1,
+        markedForReview: false,
+      })),
     });
 
-    return res.status(201).json({
+    res.status(201).json({
       success: true,
       attemptId: attempt._id,
       startedAt: attempt.startedAt,
+      expiresAt: attempt.expiresAt,
       test: {
         _id: test._id,
         title: test.title,
         type: test.type,
         durationMinutes: test.durationMinutes,
         totalMarks: test.totalMarks,
+        instructions: test.instructions,
         questions: test.questions,
       },
     });
   } catch (error) {
-    return next(error);
+    next(error);
   }
 };
 
-exports.submitTest = async (req, res, next) => {
+/**
+ * POST /api/tests/attempts/:attemptId/submit
+ * Strictly grades answers on the server, calculates topic-wise breakdown & improvement tips.
+ */
+exports.submitTestAttempt = async (req, res, next) => {
   try {
-    const { attemptId, answers = [], autoSubmitted = false } = req.body;
-    const attempt = await TestAttempt.findOne({
-      _id: attemptId,
-      student: req.user._id,
-    });
+    const { answers = [], isAutoSubmit = false } = req.body;
+    const attempt = await TestAttempt.findById(req.params.attemptId);
 
     if (!attempt) {
       return res.status(404).json({ success: false, message: 'Test attempt not found.' });
     }
+    if (String(attempt.user) !== String(req.user._id)) {
+      return res.status(403).json({ success: false, message: 'Unauthorized test attempt access.' });
+    }
     if (attempt.status !== 'in_progress') {
-      return res.status(400).json({ success: false, message: 'This test attempt has already been submitted.' });
+      const populatedExisting = await TestAttempt.findById(attempt._id)
+        .populate('test', 'title type durationMinutes totalMarks passingPercent')
+        .populate('answers.question', 'topic difficulty questionText options correctOptionIndex explanation marks');
+      return res.status(200).json({
+        success: true,
+        alreadySubmitted: true,
+        attempt: populatedExisting,
+      });
     }
 
     const test = await Test.findById(attempt.test).populate('questions');
-    if (!test) return res.status(404).json({ success: false, message: 'Test not found.' });
+    if (!test) {
+      return res.status(404).json({ success: false, message: 'Associated test no longer exists.' });
+    }
 
-    const now = new Date();
-    const elapsedSeconds = Math.max(1, Math.round((now - attempt.startedAt) / 1000));
-    const maxAllowedSeconds = test.durationMinutes * 60;
-    const effectiveTimeTaken = Math.min(elapsedSeconds, maxAllowedSeconds);
+    // Map submitted answers by questionId
+    const submittedMap = {};
+    if (Array.isArray(answers)) {
+      answers.forEach((a) => {
+        submittedMap[String(a.questionId)] = {
+          selectedOptionIndex: Number(a.selectedOptionIndex),
+          markedForReview: Boolean(a.markedForReview),
+        };
+      });
+    }
 
-    const ansMap = new Map(answers.map((a) => [String(a.questionId), a]));
-    const topicStats = {};
-
+    let totalScore = 0;
+    let maxScore = 0;
     let correctCount = 0;
     let incorrectCount = 0;
     let unansweredCount = 0;
-    let totalScore = 0;
-    let computedMaxScore = 0;
 
-    const evaluatedAnswers = test.questions.map((q) => {
-      const marks = q.marks || 1;
-      computedMaxScore += marks;
-      const submitted = ansMap.get(q._id.toString());
-      const selectedIdx = submitted ? Number(submitted.selectedOptionIndex) : -1;
-      const markedForReview = Boolean(submitted?.markedForReview);
+    const topicStats = {};
+    const gradedAnswers = [];
+
+    for (const q of test.questions) {
+      const qMarks = q.marks || 1;
+      maxScore += qMarks;
+      const submitted = submittedMap[String(q._id)] || { selectedOptionIndex: -1, markedForReview: false };
+      const selected = Number.isNaN(submitted.selectedOptionIndex) ? -1 : submitted.selectedOptionIndex;
 
       if (!topicStats[q.topic]) {
-        topicStats[q.topic] = { topic: q.topic, total: 0, correct: 0 };
+        topicStats[q.topic] = { topic: q.topic, correct: 0, total: 0 };
       }
       topicStats[q.topic].total += 1;
 
       let isCorrect = false;
       let marksAwarded = 0;
-      if (selectedIdx === -1 || Number.isNaN(selectedIdx)) {
+
+      if (selected === -1 || selected === null || selected === undefined) {
         unansweredCount += 1;
-      } else if (selectedIdx === q.correctOptionIndex) {
+      } else if (selected === q.correctOptionIndex) {
         isCorrect = true;
-        marksAwarded = marks;
+        marksAwarded = qMarks;
+        totalScore += qMarks;
         correctCount += 1;
-        totalScore += marks;
         topicStats[q.topic].correct += 1;
       } else {
         incorrectCount += 1;
       }
 
-      return {
+      gradedAnswers.push({
         question: q._id,
-        selectedOptionIndex: selectedIdx,
-        markedForReview,
+        selectedOptionIndex: selected,
+        markedForReview: Boolean(submitted.markedForReview),
         isCorrect,
         marksAwarded,
-      };
-    });
+      });
+    }
 
     const totalQuestions = test.questions.length;
-    const accuracy = totalQuestions > 0 ? Math.round((correctCount / totalQuestions) * 100) : 0;
+    const accuracyPercent = totalQuestions > 0 ? Math.round((correctCount / totalQuestions) * 100) : 0;
+
+    const now = new Date();
+    const rawElapsedSeconds = Math.round((now.getTime() - attempt.startedAt.getTime()) / 1000);
+    const maxAllowedSeconds = test.durationMinutes * 60;
+    const timeTakenSeconds = Math.min(Math.max(1, rawElapsedSeconds), maxAllowedSeconds);
 
     const topicBreakdown = Object.values(topicStats).map((t) => ({
-      topic: t.topic,
-      total: t.total,
-      correct: t.correct,
-      accuracy: t.total > 0 ? Math.round((t.correct / t.total) * 100) : 0,
+      ...t,
+      accuracyPercent: t.total > 0 ? Math.round((t.correct / t.total) * 100) : 0,
     }));
 
     const improvementSuggestions = [];
-    for (const tb of topicBreakdown) {
-      if (tb.accuracy < 60) {
-        improvementSuggestions.push(
-          `Focus on ${tb.topic} (${tb.accuracy}% accuracy). Review the corresponding Learning Academy module and solve medium-level MCQs.`
-        );
-      }
-    }
-    if (unansweredCount > 0) {
+    const weakTopics = topicBreakdown.filter((t) => t.accuracyPercent < 60).map((t) => t.topic);
+    if (weakTopics.length > 0) {
       improvementSuggestions.push(
-        `You left ${unansweredCount} question(s) unanswered. Practise time management using timed Practice Zone sessions.`
+        `Focus on strengthening: ${weakTopics.join(', ')} using Learning Academy notes and Practice Zone.`
       );
     }
-    if (improvementSuggestions.length === 0) {
+    if (unansweredCount > Math.ceil(totalQuestions * 0.2)) {
       improvementSuggestions.push(
-        'Strong overall performance! Challenge yourself with Full-Length Placement tests and Hard puzzles.'
+        'Improve time management by attempting easier questions first and flagging lengthy problems for review.'
+      );
+    }
+    if (accuracyPercent >= 80) {
+      improvementSuggestions.push(
+        'Strong performance! Challenge yourself with Hard-level quizzes or book a mock interview with a mentor.'
+      );
+    } else if (improvementSuggestions.length === 0) {
+      improvementSuggestions.push(
+        'Review explanations for incorrect answers and re-attempt topic quizzes to push accuracy above 80%.'
       );
     }
 
+    attempt.status = isAutoSubmit || now > attempt.expiresAt ? 'auto_submitted' : 'submitted';
     attempt.submittedAt = now;
-    attempt.status = autoSubmitted ? 'auto_submitted' : 'submitted';
-    attempt.answers = evaluatedAnswers;
+    attempt.answers = gradedAnswers;
     attempt.totalScore = totalScore;
-    attempt.maxScore = computedMaxScore || test.totalMarks;
+    attempt.maxScore = maxScore;
     attempt.correctCount = correctCount;
     attempt.incorrectCount = incorrectCount;
     attempt.unansweredCount = unansweredCount;
-    attempt.accuracy = accuracy;
-    attempt.timeTakenSeconds = effectiveTimeTaken;
+    attempt.accuracyPercent = accuracyPercent;
+    attempt.timeTakenSeconds = timeTakenSeconds;
     attempt.topicBreakdown = topicBreakdown;
     attempt.improvementSuggestions = improvementSuggestions;
 
     await attempt.save();
 
-    if (accuracy >= 75) {
-      const profile = await StudentProfile.findOne({ user: req.user._id });
-      if (profile && !profile.badges.some((b) => b.name === 'Placement Ready')) {
-        profile.badges.push({
-          name: 'Placement Ready',
-          description: 'Scored 75%+ accuracy in a CareerBridge Mock Test!',
-        });
-        await profile.save();
-      }
+    if (req.user.role === 'student' && correctCount > 0) {
+      await StudentProfile.findOneAndUpdate(
+        { user: req.user._id },
+        { $inc: { points: correctCount * 10 } }
+      );
     }
 
-    return res.status(200).json({
+    const populatedAttempt = await TestAttempt.findById(attempt._id)
+      .populate('test', 'title type durationMinutes totalMarks passingPercent')
+      .populate('answers.question', 'topic difficulty questionText options correctOptionIndex explanation marks');
+
+    res.status(200).json({
       success: true,
-      attempt,
+      attempt: populatedAttempt,
     });
   } catch (error) {
-    return next(error);
+    next(error);
   }
 };
 
-exports.getMyTestAttempts = async (req, res, next) => {
+/**
+ * GET /api/tests/attempts/:attemptId
+ */
+exports.getTestAttemptResult = async (req, res, next) => {
   try {
-    const attempts = await TestAttempt.find({
-      student: req.user._id,
-      status: { $in: ['submitted', 'auto_submitted'] },
-    })
-      .populate('test', 'title type durationMinutes totalMarks')
-      .sort({ createdAt: -1 });
-    return res.status(200).json({ success: true, attempts });
-  } catch (error) {
-    return next(error);
-  }
-};
-
-exports.getTestAttemptDetails = async (req, res, next) => {
-  try {
-    const attempt = await TestAttempt.findOne({
-      _id: req.params.attemptId,
-      student: req.user._id,
-    })
-      .populate('test', 'title type durationMinutes totalMarks')
-      .populate('answers.question', 'questionText options correctOptionIndex explanation topic');
+    const attempt = await TestAttempt.findById(req.params.attemptId)
+      .populate('test', 'title type durationMinutes totalMarks passingPercent')
+      .populate('answers.question', 'topic difficulty questionText options correctOptionIndex explanation marks');
 
     if (!attempt) {
       return res.status(404).json({ success: false, message: 'Test attempt not found.' });
     }
-    return res.status(200).json({ success: true, attempt });
-  } catch (error) {
-    return next(error);
-  }
-};
+    if (String(attempt.user) !== String(req.user._id) && req.user.role !== 'admin') {
+      return res.status(403).json({ success: false, message: 'Unauthorized.' });
+    }
+    if (attempt.status === 'in_progress') {
+      return res.status(400).json({ success: false, message: 'Test has not been submitted yet.' });
+    }
 
-exports.createTest = async (req, res, next) => {
-  try {
-    const test = await Test.create({
-      ...req.body,
-      createdBy: req.user._id,
-    });
-    return res.status(201).json({ success: true, test });
+    res.status(200).json({ success: true, attempt });
   } catch (error) {
-    return next(error);
-  }
-};
-
-exports.updateTest = async (req, res, next) => {
-  try {
-    const test = await Test.findByIdAndUpdate(req.params.id, req.body, {
-      new: true,
-      runValidators: true,
-    });
-    if (!test) return res.status(404).json({ success: false, message: 'Test not found.' });
-    return res.status(200).json({ success: true, test });
-  } catch (error) {
-    return next(error);
-  }
-};
-
-exports.deleteTest = async (req, res, next) => {
-  try {
-    const test = await Test.findByIdAndDelete(req.params.id);
-    if (!test) return res.status(404).json({ success: false, message: 'Test not found.' });
-    return res.status(200).json({ success: true, message: 'Mock test deleted.' });
-  } catch (error) {
-    return next(error);
+    next(error);
   }
 };

@@ -1,21 +1,22 @@
-require('dotenv').config();
-const app = require('./app');
-const connectDB = require('./config/db');
-const config = require('./config/env');
+const dns = require('dns');
+dns.setServers(['8.8.8.8', '8.8.4.4']);
 
-const startServer = async () => {
+require('dotenv').config();
+const connectDB = require('./config/db');
+const app = require('./app');
+
+const PORT = process.env.PORT || 5000;
+
+async function startServer() {
   try {
-    if (!config.jwtSecret) {
-      throw new Error('JWT_SECRET must be defined in backend/.env');
-    }
     await connectDB();
-    app.listen(config.port, () => {
-      console.log(`CareerBridge backend running on port ${config.port} (${config.nodeEnv})`);
+    app.listen(PORT, () => {
+      console.log(`CareerBridge backend running on port ${PORT} (${process.env.NODE_ENV || 'development'})`);
     });
   } catch (error) {
-    console.error('Failed to start CareerBridge backend:', error.message);
+    console.error('Failed to start CareerBridge server:', error.message);
     process.exit(1);
   }
-};
+}
 
 startServer();

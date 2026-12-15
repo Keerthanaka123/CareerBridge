@@ -1,61 +1,59 @@
-import React from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { ToastProvider } from './context/ToastContext';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
-import ProtectedRoute from './components/layout/ProtectedRoute';
-import CareerBridgeChatbot from './components/chatbot/CareerBridgeChatbot';
+import { ToastProvider } from './context/ToastContext';
+import ProtectedRoute from './components/common/ProtectedRoute';
+import ChatbotWidget from './components/chatbot/ChatbotWidget';
 
-// Public Pages
 import LandingPage from './pages/public/LandingPage';
-import DonationsPage from './pages/public/DonationsPage';
-
-// Auth Pages
+import RegisterPage from './pages/auth/RegisterPage';
 import LoginPage from './pages/auth/LoginPage';
-import SignupPage from './pages/auth/SignupPage';
 import ForgotPasswordPage from './pages/auth/ForgotPasswordPage';
 import ResetPasswordPage from './pages/auth/ResetPasswordPage';
 
-// Student Pages
 import StudentDashboard from './pages/student/StudentDashboard';
-import LearningAcademyPage from './pages/student/LearningAcademyPage';
-import ModuleReaderPage from './pages/student/ModuleReaderPage';
+import { LearningAcademyPage, ModuleDetailPage } from './pages/student/LearningAcademyPage';
 import PracticeZonePage from './pages/student/PracticeZonePage';
 import PuzzleZonePage from './pages/student/PuzzleZonePage';
 import MockTestsPage from './pages/student/MockTestsPage';
-import TestRunnerPage from './pages/student/TestRunnerPage';
 import PerformancePage from './pages/student/PerformancePage';
-import FindMentorsPage from './pages/student/FindMentorsPage';
-import MyBookingsPage from './pages/student/MyBookingsPage';
-import PaymentsPage from './pages/student/PaymentsPage';
-import ReviewsPage from './pages/student/ReviewsPage';
-import MyDownloadsPage from './pages/student/MyDownloadsPage';
-import StudentProfilePage from './pages/student/StudentProfilePage';
-import SettingsPage from './pages/student/SettingsPage';
+import MentorsPage from './pages/student/MentorsPage';
+import { MyBookingsPage, MyReviewsPage } from './pages/student/BookingsReviewsPage';
+import { PaymentsPage, PublicDonatePage } from './pages/student/PaymentsDonationsPage';
+import {
+  StudentProfilePage,
+  StudentDownloadsPage,
+  NotificationSettingsPage,
+} from './pages/student/StudentProfileSettings';
 
-// Mentor Pages
-import MentorDashboard from './pages/mentor/MentorDashboard';
-import MentorProfilePage from './pages/mentor/MentorProfilePage';
-import MentorBookingsPage from './pages/mentor/MentorBookingsPage';
-import MentorReviewsPage from './pages/mentor/MentorReviewsPage';
-import MentorEarningsPage from './pages/mentor/MentorEarningsPage';
+import {
+  MentorDashboardPage,
+  MentorProfilePage,
+  MentorServicesSlotsPage,
+  MentorBookingsPage,
+  MentorReviewsPage,
+} from './pages/mentor/MentorPortalPages';
 
-// Admin Pages
-import AdminDashboard from './pages/admin/AdminDashboard';
-import AdminUsersPage from './pages/admin/AdminUsersPage';
-import AdminMentorsPage from './pages/admin/AdminMentorsPage';
-import AdminModulesPage from './pages/admin/AdminModulesPage';
-import AdminPdfsPage from './pages/admin/AdminPdfsPage';
-import AdminQuestionsPage from './pages/admin/AdminQuestionsPage';
-import AdminQuizzesPage from './pages/admin/AdminQuizzesPage';
-import AdminTestsPage from './pages/admin/AdminTestsPage';
-import AdminPuzzlesPage from './pages/admin/AdminPuzzlesPage';
-import AdminBookingsPage from './pages/admin/AdminBookingsPage';
-import AdminPaymentsPage from './pages/admin/AdminPaymentsPage';
-import AdminReviewsPage from './pages/admin/AdminReviewsPage';
-import AdminNotificationsPage from './pages/admin/AdminNotificationsPage';
-import AdminAnalyticsPage from './pages/admin/AdminAnalyticsPage';
+import {
+  AdminOverviewPage,
+  AdminAnalyticsPage,
+  AdminStudentsPage,
+  AdminMentorsPage,
+  AdminSettingsPage,
+} from './pages/admin/AdminOverviewUsers';
+import {
+  AdminModulesPage,
+  AdminPdfUploadsPage,
+  AdminQuestionsPage,
+  AdminQuizzesTestsPuzzlesPage,
+} from './pages/admin/AdminContentManagement';
+import {
+  AdminBookingsPage,
+  AdminPaymentsDonationsPage,
+  AdminReviewsPage,
+  AdminNotificationsPage,
+} from './pages/admin/AdminOperations';
 
-function App() {
+export default function App() {
   return (
     <ToastProvider>
       <AuthProvider>
@@ -63,76 +61,317 @@ function App() {
           <Routes>
             {/* Public Routes */}
             <Route path="/" element={<LandingPage />} />
-            <Route path="/academy" element={<LearningAcademyPage publicMode />} />
-            <Route path="/practice" element={<PracticeZonePage publicMode />} />
-            <Route path="/mock-tests" element={<MockTestsPage publicMode />} />
-            <Route path="/mentors" element={<FindMentorsPage publicMode />} />
-            <Route path="/donations" element={<DonationsPage />} />
-
-            {/* Auth Routes */}
+            <Route path="/register" element={<RegisterPage />} />
             <Route path="/login" element={<LoginPage />} />
-            <Route path="/signup" element={<SignupPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-            <Route path="/reset-password" element={<ResetPasswordPage />} />
+            <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
+            <Route path="/academy" element={<LearningAcademyPage />} />
+            <Route path="/academy/:id" element={<ModuleDetailPage />} />
+            <Route path="/practice" element={<PracticeZonePage />} />
+            <Route path="/mock-tests" element={<MockTestsPage />} />
+            <Route path="/mentors" element={<MentorsPage />} />
+            <Route path="/donate" element={<PublicDonatePage />} />
 
-            {/* Student Protected Routes */}
-            <Route element={<ProtectedRoute allowedRoles={['student']} />}>
-              <Route path="/student/dashboard" element={<StudentDashboard />} />
-              <Route path="/student/academy" element={<LearningAcademyPage />} />
-              <Route path="/student/academy/:id" element={<ModuleReaderPage />} />
-              <Route path="/student/practice" element={<PracticeZonePage />} />
-              <Route path="/student/puzzles" element={<PuzzleZonePage />} />
-              <Route path="/student/tests" element={<MockTestsPage />} />
-              <Route path="/student/tests/:id/run" element={<TestRunnerPage />} />
-              <Route path="/student/performance" element={<PerformancePage />} />
-              <Route path="/student/mentors" element={<FindMentorsPage />} />
-              <Route path="/student/bookings" element={<MyBookingsPage />} />
-              <Route path="/student/payments" element={<PaymentsPage />} />
-              <Route path="/student/reviews" element={<ReviewsPage />} />
-              <Route path="/student/downloads" element={<MyDownloadsPage />} />
-              <Route path="/student/profile" element={<StudentProfilePage />} />
-              <Route path="/student/settings" element={<SettingsPage />} />
-            </Route>
+            {/* Student Portal Routes */}
+            <Route
+              path="/student/dashboard"
+              element={
+                <ProtectedRoute allowedRoles={['student']}>
+                  <StudentDashboard />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/student/academy"
+              element={
+                <ProtectedRoute allowedRoles={['student']}>
+                  <LearningAcademyPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/student/academy/:id"
+              element={
+                <ProtectedRoute allowedRoles={['student']}>
+                  <ModuleDetailPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/student/practice"
+              element={
+                <ProtectedRoute allowedRoles={['student']}>
+                  <PracticeZonePage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/student/puzzles"
+              element={
+                <ProtectedRoute allowedRoles={['student']}>
+                  <PuzzleZonePage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/student/mock-tests"
+              element={
+                <ProtectedRoute allowedRoles={['student']}>
+                  <MockTestsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/student/performance"
+              element={
+                <ProtectedRoute allowedRoles={['student']}>
+                  <PerformancePage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/student/mentors"
+              element={
+                <ProtectedRoute allowedRoles={['student']}>
+                  <MentorsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/student/bookings"
+              element={
+                <ProtectedRoute allowedRoles={['student']}>
+                  <MyBookingsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/student/payments"
+              element={
+                <ProtectedRoute allowedRoles={['student']}>
+                  <PaymentsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/student/reviews"
+              element={
+                <ProtectedRoute allowedRoles={['student']}>
+                  <MyReviewsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/student/downloads"
+              element={
+                <ProtectedRoute allowedRoles={['student']}>
+                  <StudentDownloadsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/student/profile"
+              element={
+                <ProtectedRoute allowedRoles={['student']}>
+                  <StudentProfilePage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/student/settings"
+              element={
+                <ProtectedRoute allowedRoles={['student']}>
+                  <NotificationSettingsPage />
+                </ProtectedRoute>
+              }
+            />
 
-            {/* Mentor Protected Routes */}
-            <Route element={<ProtectedRoute allowedRoles={['mentor']} />}>
-              <Route path="/mentor/dashboard" element={<MentorDashboard />} />
-              <Route path="/mentor/profile" element={<MentorProfilePage />} />
-              <Route path="/mentor/bookings" element={<MentorBookingsPage />} />
-              <Route path="/mentor/reviews" element={<MentorReviewsPage />} />
-              <Route path="/mentor/earnings" element={<MentorEarningsPage />} />
-              <Route path="/mentor/settings" element={<SettingsPage />} />
-            </Route>
+            {/* Mentor Portal Routes */}
+            <Route
+              path="/mentor/dashboard"
+              element={
+                <ProtectedRoute allowedRoles={['mentor']}>
+                  <MentorDashboardPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/mentor/profile"
+              element={
+                <ProtectedRoute allowedRoles={['mentor']}>
+                  <MentorProfilePage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/mentor/services"
+              element={
+                <ProtectedRoute allowedRoles={['mentor']}>
+                  <MentorServicesSlotsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/mentor/bookings"
+              element={
+                <ProtectedRoute allowedRoles={['mentor']}>
+                  <MentorBookingsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/mentor/reviews"
+              element={
+                <ProtectedRoute allowedRoles={['mentor']}>
+                  <MentorReviewsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/mentor/settings"
+              element={
+                <ProtectedRoute allowedRoles={['mentor']}>
+                  <NotificationSettingsPage />
+                </ProtectedRoute>
+              }
+            />
 
-            {/* Admin Protected Routes */}
-            <Route element={<ProtectedRoute allowedRoles={['admin']} />}>
-              <Route path="/admin/dashboard" element={<AdminDashboard />} />
-              <Route path="/admin/students" element={<AdminUsersPage />} />
-              <Route path="/admin/mentors" element={<AdminMentorsPage />} />
-              <Route path="/admin/modules" element={<AdminModulesPage />} />
-              <Route path="/admin/pdfs" element={<AdminPdfsPage />} />
-              <Route path="/admin/questions" element={<AdminQuestionsPage />} />
-              <Route path="/admin/quizzes" element={<AdminQuizzesPage />} />
-              <Route path="/admin/tests" element={<AdminTestsPage />} />
-              <Route path="/admin/puzzles" element={<AdminPuzzlesPage />} />
-              <Route path="/admin/bookings" element={<AdminBookingsPage />} />
-              <Route path="/admin/payments" element={<AdminPaymentsPage view="payments" />} />
-              <Route path="/admin/donations" element={<AdminPaymentsPage view="donations" />} />
-              <Route path="/admin/reviews" element={<AdminReviewsPage />} />
-              <Route path="/admin/notifications" element={<AdminNotificationsPage />} />
-              <Route path="/admin/analytics" element={<AdminAnalyticsPage />} />
-              <Route path="/admin/settings" element={<SettingsPage />} />
-            </Route>
+            {/* Admin Portal Routes */}
+            <Route
+              path="/admin/overview"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminOverviewPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/students"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminStudentsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/mentors"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminMentorsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/modules"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminModulesPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/pdfs"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminPdfUploadsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/questions"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminQuestionsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/quizzes"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminQuizzesTestsPuzzlesPage mode="quizzes" />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/tests"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminQuizzesTestsPuzzlesPage mode="tests" />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/puzzles"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminQuizzesTestsPuzzlesPage mode="puzzles" />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/bookings"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminBookingsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/payments"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminPaymentsDonationsPage mode="payments" />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/donations"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminPaymentsDonationsPage mode="donations" />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/reviews"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminReviewsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/notifications"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminNotificationsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/analytics"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminAnalyticsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/settings"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminSettingsPage />
+                </ProtectedRoute>
+              }
+            />
 
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
 
-          {/* Floating AI Chatbot available throughout the application */}
-          <CareerBridgeChatbot />
+          <ChatbotWidget />
         </BrowserRouter>
       </AuthProvider>
     </ToastProvider>
   );
 }
-
-export default App;

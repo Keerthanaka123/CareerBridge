@@ -1,61 +1,55 @@
-import React, { createContext, useCallback, useContext, useState } from 'react';
+import { createContext, useContext, useState, useCallback } from 'react';
 import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
 
 const ToastContext = createContext(null);
 
-export const ToastProvider = ({ children }) => {
+export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([]);
 
-  const removeToast = useCallback((id) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
+  const showToast = useCallback((message, type = 'info') => {
+    const id = Date.now() + Math.random();
+    setToasts((prev) => [...prev, { id, message, type }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4500);
   }, []);
 
-  const addToast = useCallback(
-    (message, type = 'info', duration = 4200) => {
-      const id = `${Date.now()}-${Math.random()}`;
-      setToasts((prev) => [...prev, { id, message, type }]);
-      setTimeout(() => removeToast(id), duration);
-    },
-    [removeToast]
-  );
-
-  const toast = {
-    success: (msg) => addToast(msg, 'success'),
-    error: (msg) => addToast(msg, 'error', 5500),
-    info: (msg) => addToast(msg, 'info'),
-  };
+  const dismiss = (id) => setToasts((prev) => prev.filter((t) => t.id !== id));
 
   return (
-    <ToastContext.Provider value={toast}>
+    <ToastContext.Provider value={{ showToast }}>
       {children}
-      <div className="fixed top-4 right-4 z-[90] flex flex-col gap-2.5 max-w-sm w-full pointer-events-none px-4 sm:px-0">
-        {toasts.map((t) => (
-          <div
-            key={t.id}
-            className={`pointer-events-auto flex items-start gap-3 p-4 rounded-xl shadow-lg border backdrop-blur-sm transition-all ${
-              t.type === 'success'
-                ? 'bg-emerald-950/95 text-white border-emerald-700'
-                : t.type === 'error'
-                ? 'bg-rose-950/95 text-white border-rose-700'
-                : 'bg-navy-900/95 text-white border-gold-500/40'
-            }`}
-          >
-            {t.type === 'success' && <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />}
-            {t.type === 'error' && <AlertCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />}
-            {t.type === 'info' && <Info className="w-5 h-5 text-gold-400 shrink-0 mt-0.5" />}
-            <p className="text-sm font-medium flex-1 leading-snug">{t.message}</p>
-            <button
-              onClick={() => removeToast(t.id)}
-              className="text-white/70 hover:text-white transition-colors"
-              aria-label="Close notification"
+      <div className="fixed top-4 right-4 z-[60] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0">
+        {toasts.map((t) => {
+          const styles =
+            t.type === 'success'
+              ? 'bg-emerald-950/95 border-emerald-500/40 text-emerald-50'
+              : t.type === 'error'
+              ? 'bg-rose-950/95 border-rose-500/40 text-rose-50'
+              : 'bg-[#0B1D3A]/95 border-[#C59B27]/50 text-white';
+          const Icon =
+            t.type === 'success' ? CheckCircle2 : t.type === 'error' ? AlertCircle : Info;
+
+          return (
+            <div
+              key={t.id}
+              className={`pointer-events-auto flex items-start gap-3 px-4 py-3 rounded-xl border shadow-xl backdrop-blur-md transition-all ${styles}`}
             >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        ))}
+              <Icon className="w-5 h-5 shrink-0 mt-0.5 text-[#DFB94A]" />
+              <p className="text-sm leading-snug flex-1">{t.message}</p>
+              <button onClick={() => dismiss(t.id)} className="opacity-70 hover:opacity-100">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          );
+        })}
       </div>
     </ToastContext.Provider>
   );
-};
+}
 
-export const useToast = () => useContext(ToastContext);
+export function useToast() {
+  const ctx = useContext(ToastContext);
+  if (!ctx) throw new Error('useToast must be used inside ToastProvider');
+  return ctx;
+}

@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import { useState, useEffect } from 'react';
+import { Award, TrendingUp, Target, BookOpen, CheckCircle2, AlertCircle } from 'lucide-react';
 import {
   ResponsiveContainer,
   LineChart,
@@ -10,150 +11,175 @@ import {
   CartesianGrid,
   Tooltip,
 } from 'recharts';
-import { ClipboardCheck, HelpCircle, Award, TrendingUp, BookOpen } from 'lucide-react';
 import DashboardLayout from '../../components/layout/DashboardLayout';
-import StatCard from '../../components/cards/StatCard';
-import Card from '../../components/common/Card';
-import Badge from '../../components/common/Badge';
-import ProgressBar from '../../components/common/ProgressBar';
-import LoadingSpinner from '../../components/common/LoadingSpinner';
+import {
+  StatCard,
+  Card,
+  Badge,
+  ProgressBar,
+  LoadingSpinner,
+  EmptyState,
+  ErrorAlert,
+} from '../../components/common/UI';
 import api from '../../services/api';
 
-const PerformancePage = () => {
+export default function PerformancePage() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const load = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await api.get('/student/performance');
+      setData(res.data);
+    } catch (err) {
+      setError(err?.response?.data?.message || 'Unable to load performance analytics.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    api
-      .get('/student/performance')
-      .then((res) => setData(res.data))
-      .catch(() => {})
-      .finally(() => setLoading(false));
+    load();
   }, []);
 
   if (loading) {
     return (
       <DashboardLayout title="My Performance">
-        <LoadingSpinner label="Calculating analytics from your records..." />
+        <LoadingSpinner />
       </DashboardLayout>
     );
   }
 
-  const s = data?.summary || {};
+  if (error) {
+    return (
+      <DashboardLayout title="My Performance">
+        <ErrorAlert message={error} onRetry={load} />
+      </DashboardLayout>
+    );
+  }
+
+  const { summary, strongTopics, weakTopics, topicSummaries, timeline } = data;
 
   return (
-    <DashboardLayout
-      title="My Performance Analytics"
-      subtitle="Calculated directly from your completed quizzes, mock tests, and learning modules"
-    >
+    <DashboardLayout title="My Performance">
       <div className="space-y-6">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-          <StatCard title="Tests Attempted" value={s.testsAttempted || 0} icon={ClipboardCheck} />
-          <StatCard title="Quizzes Completed" value={s.quizzesCompleted || 0} icon={HelpCircle} accent="gold" />
-          <StatCard title="Average Score" value={`${s.averageScore || 0}%`} icon={TrendingUp} />
-          <StatCard title="Highest Score" value={`${s.highestScore || 0}%`} icon={Award} accent="gold" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <StatCard
-            title="Modules Finished"
-            value={`${s.completedModules || 0}/${s.totalModules || 0}`}
+            title="Tests & Quizzes"
+            value={summary.testsAttempted + summary.quizzesCompleted}
+            subtitle={`${summary.testsAttempted} tests • ${summary.quizzesCompleted} quizzes`}
+            icon={Target}
+            accent="navy"
+          />
+          <StatCard
+            title="Average Score"
+            value={`${summary.averageScore}%`}
+            subtitle="Calculated from DB records"
+            icon={TrendingUp}
+            accent="gold"
+          />
+          <StatCard
+            title="Highest Score"
+            value={`${summary.highestScore}%`}
+            subtitle="Personal best"
+            icon={Award}
+            accent="emerald"
+          />
+          <StatCard
+            title="Module Completion"
+            value={`${summary.moduleCompletionPercent}%`}
+            subtitle={`${summary.completedModules}/${summary.totalModules} modules completed`}
             icon={BookOpen}
+            accent="navy"
           />
         </div>
 
-        <Card>
-          <ProgressBar
-            value={s.moduleCompletionRate || 0}
-            label="Overall Learning Academy Completion"
-          />
-        </Card>
-
         <div className="grid lg:grid-cols-2 gap-6">
-          <Card>
-            <h2 className="text-base font-bold text-navy-900 mb-4">Progress Over Time (%)</h2>
-            {(data?.progressOverTime || []).length === 0 ? (
-              <p className="text-sm text-charcoal-500 py-10 text-center">
-                Complete quizzes or mock tests to visualize your progress trend.
-              </p>
-            ) : (
+          <Card className="space-y-4">
+            <h2 className="text-lg font-bold text-[#0B1D3A]">Progress Over Time</h2>
+            {timeline.length > 0 ? (
               <div className="h-64">
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={data.progressOverTime}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E7DCCB" />
+                  <LineChart data={timeline}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E8DFD0" />
                     <XAxis dataKey="date" tick={{ fontSize: 11 }} />
                     <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} />
                     <Tooltip />
                     <Line
                       type="monotone"
                       dataKey="score"
-                      stroke="#0B1D3A"
+                      stroke="#C59B27"
                       strokeWidth={3}
-                      dot={{ fill: '#D4AF37', r: 4 }}
+                      dot={{ fill: '#0B1D3A', r: 4 }}
                     />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
+            ) : (
+              <EmptyState
+                title="No assessment timeline yet"
+                description="Complete quizzes or mock tests to track your score trajectory."
+              />
             )}
           </Card>
 
-          <Card>
-            <h2 className="text-base font-bold text-navy-900 mb-4">Topic Accuracy Breakdown (%)</h2>
-            {(data?.topicAnalytics || []).length === 0 ? (
-              <p className="text-sm text-charcoal-500 py-10 text-center">
-                No topic analytics recorded yet.
-              </p>
-            ) : (
+          <Card className="space-y-4">
+            <h2 className="text-lg font-bold text-[#0B1D3A]">Accuracy by Topic</h2>
+            {topicSummaries.length > 0 ? (
               <div className="h-64">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={data.topicAnalytics}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E7DCCB" />
-                    <XAxis dataKey="topic" tick={{ fontSize: 11 }} />
+                  <BarChart data={topicSummaries}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E8DFD0" />
+                    <XAxis dataKey="topic" tick={{ fontSize: 10 }} />
                     <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} />
                     <Tooltip />
-                    <Bar dataKey="averageAccuracy" fill="#C59B43" radius={[6, 6, 0, 0]} />
+                    <Bar dataKey="averageAccuracy" fill="#0B1D3A" radius={[6, 6, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
+            ) : (
+              <EmptyState title="No topic analytics yet" />
             )}
           </Card>
         </div>
 
         <div className="grid md:grid-cols-2 gap-6">
-          <Card>
-            <h3 className="text-base font-bold text-navy-900 mb-3">Strong Topics (≥ 70%)</h3>
-            {(data?.strongTopics || []).length === 0 ? (
-              <p className="text-sm text-charcoal-500">
-                Keep practising to establish strong topics!
-              </p>
+          <Card className="space-y-3">
+            <h3 className="font-bold text-[#0B1D3A] flex items-center gap-2">
+              <CheckCircle2 className="w-5 h-5 text-emerald-600" /> Strong Topics (≥ 70%)
+            </h3>
+            {strongTopics.length === 0 ? (
+              <p className="text-sm text-slate-500">Score 70% or higher on topic assessments to unlock strong topic badges.</p>
             ) : (
-              <div className="flex flex-wrap gap-2">
-                {data.strongTopics.map((t) => (
-                  <Badge key={t.topic} tone="green">
-                    {t.topic} · {t.averageAccuracy}%
-                  </Badge>
-                ))}
-              </div>
+              strongTopics.map((t, i) => (
+                <ProgressBar key={i} value={t.averageAccuracy} label={`${t.topic} (${t.attempts} attempts)`} />
+              ))
             )}
           </Card>
 
-          <Card>
-            <h3 className="text-base font-bold text-navy-900 mb-3">Topics Needing Focus (&lt; 60%)</h3>
-            {(data?.weakTopics || []).length === 0 ? (
-              <p className="text-sm text-charcoal-500">
-                No weak topics flagged right now.
-              </p>
+          <Card className="space-y-3">
+            <h3 className="font-bold text-[#0B1D3A] flex items-center gap-2">
+              <AlertCircle className="w-5 h-5 text-amber-600" /> Topics to Improve (&lt; 70%)
+            </h3>
+            {weakTopics.length === 0 ? (
+              <p className="text-sm text-slate-500">No weak topics detected across your completed attempts.</p>
             ) : (
-              <div className="flex flex-wrap gap-2">
-                {data.weakTopics.map((t) => (
-                  <Badge key={t.topic} tone="red">
-                    {t.topic} · {t.averageAccuracy}%
-                  </Badge>
-                ))}
-              </div>
+              weakTopics.map((t, i) => (
+                <div key={i} className="space-y-1">
+                  <div className="flex justify-between text-xs font-medium">
+                    <span>{t.topic}</span>
+                    <Badge tone="amber">{t.averageAccuracy}%</Badge>
+                  </div>
+                  <ProgressBar value={t.averageAccuracy} showPercent={false} />
+                </div>
+              ))
             )}
           </Card>
         </div>
       </div>
     </DashboardLayout>
   );
-};
-
-export default PerformancePage;
+}
