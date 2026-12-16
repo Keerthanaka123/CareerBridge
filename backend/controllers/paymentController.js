@@ -9,14 +9,18 @@ const config = require('../config/env');
 const razorpayService = require('../services/razorpayService');
 const { sendEmail, sendSMS, createInAppNotification } = require('../services/notificationService');
 
+// When MOCK_PAYMENTS=true in .env, payments are simulated (no Razorpay account needed).
+const MOCK_PAYMENTS = process.env.MOCK_PAYMENTS === 'true';
+
 const generateReceiptNumber = (prefix = 'CB') =>
   `${prefix}-${Date.now().toString().slice(-6)}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
 
 exports.getPaymentConfig = async (_req, res) => {
   res.status(200).json({
     success: true,
-    razorpayConfigured: config.razorpay.isConfigured,
-    keyId: config.razorpay.isConfigured ? config.razorpay.keyId : null,
+    razorpayConfigured: MOCK_PAYMENTS || config.razorpay.isConfigured,
+    keyId: MOCK_PAYMENTS ? 'rzp_test_mock' : config.razorpay.isConfigured ? config.razorpay.keyId : null,
+    mock: MOCK_PAYMENTS,
     mode: 'test',
   });
 };
@@ -42,8 +46,9 @@ exports.createPaymentOrder = async (req, res, next) => {
           success: true,
           idempotentReplay: true,
           payment: existingPayment,
-          razorpayConfigured: config.razorpay.isConfigured,
-          keyId: config.razorpay.isConfigured ? config.razorpay.keyId : null,
+          razorpayConfigured: MOCK_PAYMENTS || config.razorpay.isConfigured,
+          keyId: MOCK_PAYMENTS ? 'rzp_test_mock' : config.razorpay.isConfigured ? config.razorpay.keyId : null,
+          mock: MOCK_PAYMENTS,
         });
       }
     }
@@ -105,11 +110,22 @@ exports.createPaymentOrder = async (req, res, next) => {
     const platformFee = 0; // Transparent zero platform markup
     const totalAmount = baseAmount + platformFee;
 
-    const rzpResult = await razorpayService.createOrder({
-      amountInInr: totalAmount,
-      receipt: receiptNumber,
-      notes: { purpose, referenceId: String(referenceId || '') },
-    });
+    const rzpResult = MOCK_PAYMENTS
+      ? {
+          configured: true,
+          keyId: 'rzp_test_mock',
+          mock: true,
+          order: {
+            id: `order_mock_${crypto.randomBytes(6).toString('hex')}`,
+            amount: Math.round(totalAmount * 100),
+            currency: 'INR',
+          },
+        }
+      : await razorpayService.createOrder({
+          amountInInr: totalAmount,
+          receipt: receiptNumber,
+          notes: { purpose, referenceId: String(referenceId || '') },
+        });
 
     if (!rzpResult.configured) {
       return res.status(503).json({
@@ -163,6 +179,7 @@ exports.createPaymentOrder = async (req, res, next) => {
       success: true,
       razorpayConfigured: true,
       keyId: rzpResult.keyId,
+      mock: Boolean(rzpResult.mock),
       order: rzpResult.order,
       payment,
       donation,
@@ -178,6 +195,14 @@ exports.createQrPayment = async (req, res, next) => {
     const payment = await Payment.findById(paymentId);
     if (!payment) {
       return res.status(404).json({ success: false, message: 'Payment order not found.' });
+    }
+
+    if (MOCK_PAYMENTS) {
+      return res.status(200).json({
+        success: true,
+        qrSupported: false,
+        message: 'UPI QR is not available in mock payment mode.',
+      });
     }
 
     const qrResult = await razorpayService.createUpiQrCode({
@@ -232,11 +257,13 @@ exports.verifyPayment = async (req, res, next) => {
       });
     }
 
-    const isSignatureValid = razorpayService.verifyPaymentSignature({
-      razorpayOrderId: razorpay_order_id,
-      razorpayPaymentId: razorpay_payment_id,
-      razorpaySignature: razorpay_signature,
-    });
+    const isSignatureValid =
+      (MOCK_PAYMENTS && String(razorpay_order_id).startsWith('order_mock_')) ||
+      razorpayService.verifyPaymentSignature({
+        razorpayOrderId: razorpay_order_id,
+        razorpayPaymentId: razorpay_payment_id,
+        razorpaySignature: razorpay_signature,
+      });
 
     if (!isSignatureValid) {
       payment.status = 'failed';

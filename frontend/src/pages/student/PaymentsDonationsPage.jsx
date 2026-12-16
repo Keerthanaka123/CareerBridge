@@ -88,6 +88,20 @@ export function PaymentsPage() {
 
       setActiveOrder(data);
 
+      // MOCK MODE: simulate a successful payment without opening Razorpay
+      if (data.mock) {
+        const verifyRes = await api.post('/payments/verify', {
+          razorpayOrderId: data.order.id,
+          razorpayPaymentId: `pay_mock_${Date.now()}`,
+          razorpaySignature: 'mock_signature',
+        });
+        showToast(verifyRes.data.message || 'Payment successful (mock mode).', 'success');
+        setActiveOrder(null);
+        loadData();
+        setProcessing(false);
+        return;
+      }
+
       // If QR was requested & genuinely available from Razorpay, show QR panel; otherwise open Razorpay Checkout
       if (includeQr && data.qr?.qrAvailable) {
         showToast('Razorpay UPI QR generated. Scan to pay and check status.', 'info');
@@ -189,7 +203,19 @@ export function PaymentsPage() {
                   Add <code className="font-mono">RAZORPAY_KEY_ID</code> and{' '}
                   <code className="font-mono">RAZORPAY_KEY_SECRET</code> to{' '}
                   <code className="font-mono">backend/.env</code> to process live test-mode orders
-                  and UPI QR payments. CareerBridge never fakes payment confirmations.
+                  and UPI QR payments.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {paymentConfig.mock && (
+            <div className="p-4 rounded-2xl border border-blue-300 bg-blue-50 flex items-start gap-3 text-sm text-blue-900">
+              <AlertTriangle className="w-5 h-5 shrink-0 text-blue-600 mt-0.5" />
+              <div>
+                <p className="font-bold">Demo Payment Mode</p>
+                <p className="mt-0.5">
+                  Payments are simulated for demonstration. No real money is charged.
                 </p>
               </div>
             </div>
@@ -199,7 +225,7 @@ export function PaymentsPage() {
             <Card className="lg:col-span-7 space-y-5">
               <div className="flex items-center justify-between">
                 <div>
-                  <Badge tone="gold">Razorpay Test Mode</Badge>
+                  <Badge tone="gold">{paymentConfig.mock ? 'Demo Mode' : 'Razorpay Test Mode'}</Badge>
                   <h2 className="text-xl font-bold text-[#0B1D3A] mt-2">Secure Checkout</h2>
                 </div>
                 <ShieldCheck className="w-7 h-7 text-[#C59B27]" />
@@ -255,7 +281,7 @@ export function PaymentsPage() {
                 />
                 <span>
                   I confirm the selected service/access details. Payments are verified server-side
-                  with Razorpay before granting access. No card/CVV data is stored on CareerBridge.
+                  before granting access. No card/CVV data is stored on CareerBridge.
                 </span>
               </label>
 
@@ -266,7 +292,8 @@ export function PaymentsPage() {
                 loading={processing}
                 onClick={launchCheckout}
               >
-                <CreditCard className="w-4 h-4" /> Proceed to Razorpay Checkout
+                <CreditCard className="w-4 h-4" />{' '}
+                {paymentConfig.mock ? 'Pay Now (Demo)' : 'Proceed to Razorpay Checkout'}
               </Button>
 
               {activeOrder?.qr && !activeOrder.qr.qrAvailable && includeQr && (
@@ -358,6 +385,19 @@ function DonationForm({ onSuccess }) {
     setSubmitting(true);
     try {
       const { data } = await api.post('/donations/create-order', form);
+
+      // MOCK MODE: simulate a successful donation without opening Razorpay
+      if (data.mock) {
+        await api.post('/payments/verify', {
+          razorpayOrderId: data.order.id,
+          razorpayPaymentId: `pay_mock_${Date.now()}`,
+          razorpaySignature: 'mock_signature',
+        });
+        showToast(`Thank you! Receipt Ref: ${data.donation.receiptReference}`, 'success');
+        if (onSuccess) onSuccess();
+        return;
+      }
+
       if (!window.Razorpay) {
         showToast('Razorpay Checkout unavailable.', 'error');
         return;
@@ -482,7 +522,7 @@ export function PublicDonatePage() {
           <div className="space-y-2.5 max-h-80 overflow-y-auto">
             {ledger.donations.length === 0 ? (
               <p className="text-sm text-slate-500 py-6 text-center">
-                Verified sponsorships will appear here once completed via Razorpay.
+                Verified sponsorships will appear here once completed.
               </p>
             ) : (
               ledger.donations.map((d) => (

@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const Payment = require('../models/Payment');
 const Donation = require('../models/Donation');
 const Booking = require('../models/Booking');
@@ -12,7 +13,32 @@ const {
   fetchRazorpayQrStatus,
   verifyRazorpaySignature,
 } = require('../services/paymentService');
-const { dispatchNotification } = require('../services/notificationService');
+const { dispatchNotification: rawDispatchNotification } = require('../services/notificationService');
+
+// When MOCK_PAYMENTS=true in .env, payments are simulated (no Razorpay account needed).
+const MOCK_PAYMENTS = process.env.MOCK_PAYMENTS === 'true';
+
+// Notifications must never break a payment (email/SMS settings may be placeholders).
+async function dispatchNotification(payload) {
+  try {
+    await rawDispatchNotification(payload);
+  } catch (err) {
+    console.error('Notification failed (ignored):', err.message);
+  }
+}
+
+function buildMockOrder(amountInInr) {
+  return {
+    configured: true,
+    mock: true,
+    keyId: 'rzp_test_mock',
+    order: {
+      id: `order_mock_${crypto.randomBytes(6).toString('hex')}`,
+      amount: Math.round(Number(amountInInr) * 100),
+      currency: 'INR',
+    },
+  };
+}
 
 function generateReceiptNumber(prefix = 'CB') {
   return `${prefix}-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
@@ -82,17 +108,19 @@ async function fulfillVerifiedPayment(payment) {
  * Returns safe public Razorpay configuration status (never exposes secret).
  */
 exports.getPaymentConfig = async (req, res) => {
+  const configured = MOCK_PAYMENTS || isRazorpayConfigured();
   res.status(200).json({
     success: true,
-    configured: isRazorpayConfigured(),
-    keyId: isRazorpayConfigured() ? process.env.RAZORPAY_KEY_ID : null,
+    configured,
+    mock: MOCK_PAYMENTS,
+    keyId: MOCK_PAYMENTS ? 'rzp_test_mock' : isRazorpayConfigured() ? process.env.RAZORPAY_KEY_ID : null,
     mode: 'test',
   });
 };
 
 /**
  * POST /api/payments/create-order
- * Creates an authentic server-side Razorpay Order and Payment record.
+ * Creates a server-side Razorpay Order (or a mock order) and Payment record.
  */
 exports.createOrder = async (req, res, next) => {
   try {
@@ -137,11 +165,13 @@ exports.createOrder = async (req, res, next) => {
     }
 
     const receiptNumber = generateReceiptNumber('CB');
-    const rzpResult = await createRazorpayOrder({
-      amountInInr: amount,
-      receiptNumber,
-      notes: { paymentType, userId: String(req.user._id), referenceId: String(referenceId || '') },
-    });
+    const rzpResult = MOCK_PAYMENTS
+      ? buildMockOrder(amount)
+      : await createRazorpayOrder({
+          amountInInr: amount,
+          receiptNumber,
+          notes: { paymentType, userId: String(req.user._id), referenceId: String(referenceId || '') },
+        });
 
     if (!rzpResult.configured) {
       return res.status(503).json({
@@ -152,7 +182,7 @@ exports.createOrder = async (req, res, next) => {
     }
 
     let qrResult = { qrAvailable: false };
-    if (includeQr) {
+    if (includeQr && !MOCK_PAYMENTS) {
       qrResult = await createRazorpayQrCode({
         amountInInr: amount,
         receiptNumber,
@@ -180,6 +210,7 @@ exports.createOrder = async (req, res, next) => {
     res.status(201).json({
       success: true,
       configured: true,
+      mock: Boolean(rzpResult.mock),
       keyId: rzpResult.keyId,
       order: rzpResult.order,
       payment,
@@ -192,7 +223,7 @@ exports.createOrder = async (req, res, next) => {
 
 /**
  * POST /api/payments/verify
- * Verifies Razorpay HMAC signature server-side before unlocking access. Idempotent.
+ * Verifies the Razorpay HMAC signature server-side (or accepts a mock order) before unlocking access. Idempotent.
  */
 exports.verifyPayment = async (req, res, next) => {
   try {
@@ -219,11 +250,13 @@ exports.verifyPayment = async (req, res, next) => {
       });
     }
 
-    const isSignatureValid = verifyRazorpaySignature({
-      razorpayOrderId,
-      razorpayPaymentId,
-      razorpaySignature,
-    });
+    const isSignatureValid =
+      (MOCK_PAYMENTS && String(razorpayOrderId).startsWith('order_mock_')) ||
+      verifyRazorpaySignature({
+        razorpayOrderId,
+        razorpayPaymentId,
+        razorpaySignature,
+      });
 
     if (!isSignatureValid) {
       payment.status = 'failed';
@@ -274,7 +307,7 @@ exports.verifyPayment = async (req, res, next) => {
 
     res.status(200).json({
       success: true,
-      message: 'Payment verified successfully!',
+      message: MOCK_PAYMENTS ? 'Payment verified successfully! (mock mode)' : 'Payment verified successfully!',
       payment,
     });
   } catch (error) {
@@ -365,7 +398,7 @@ exports.getMyPayments = async (req, res, next) => {
 
 /**
  * POST /api/donations/create-order
- * Public/student donation flow using real Razorpay Checkout & optional QR.
+ * Public/student donation flow using Razorpay Checkout (or a mock order) and optional QR.
  */
 exports.createDonationOrder = async (req, res, next) => {
   try {
@@ -379,11 +412,13 @@ exports.createDonationOrder = async (req, res, next) => {
     }
 
     const receiptRef = generateReceiptNumber('DON');
-    const rzpResult = await createRazorpayOrder({
-      amountInInr: numAmount,
-      receiptNumber: receiptRef,
-      notes: { paymentType: 'donation', purpose: purpose || 'Student Sponsorship' },
-    });
+    const rzpResult = MOCK_PAYMENTS
+      ? buildMockOrder(numAmount)
+      : await createRazorpayOrder({
+          amountInInr: numAmount,
+          receiptNumber: receiptRef,
+          notes: { paymentType: 'donation', purpose: purpose || 'Student Sponsorship' },
+        });
 
     if (!rzpResult.configured) {
       return res.status(503).json({
@@ -407,7 +442,7 @@ exports.createDonationOrder = async (req, res, next) => {
     });
 
     let qrResult = { qrAvailable: false };
-    if (includeQr) {
+    if (includeQr && !MOCK_PAYMENTS) {
       qrResult = await createRazorpayQrCode({
         amountInInr: numAmount,
         receiptNumber: receiptRef,
@@ -438,6 +473,7 @@ exports.createDonationOrder = async (req, res, next) => {
     res.status(201).json({
       success: true,
       configured: true,
+      mock: Boolean(rzpResult.mock),
       keyId: rzpResult.keyId,
       order: rzpResult.order,
       payment,
