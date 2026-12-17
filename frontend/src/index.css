@@ -41,3 +41,90 @@
 .cb-gold-gradient {
   background: linear-gradient(135deg, #C59B27 0%, #DFB94A 100%);
 }
+
+/* ================= DARK MODE ================= */
+html.dark {
+  color-scheme: dark;
+}
+
+html.dark body {
+  background-color: #0B1220;
+  color: #E2E8F0;
+}
+
+/* Page and inner highlight backgrounds */
+.dark [class*="bg-[#FAF7F2]"],
+.dark .bg-ivory-50,
+.dark .bg-ivory-100,
+.dark .bg-slate-50 {
+  background-color: #0F1A2E !important;
+}
+
+/* Cards, panels, header, dropdowns */
+.dark .cb-card,
+.dark .bg-white,
+.dark .bg-white\/90 {
+  background-color: #16223A !important;
+}
+
+/* Keep QR code images white so they stay scannable */
+.dark img.bg-white {
+  background-color: #FFFFFF !important;
+}
+
+/* Borders */
+.dark .cb-card,
+.dark [class*="border-[#E8DFD0]"],
+.dark [class*="border-[#E2D9C8]"],
+.dark .border-ivory-200,
+.dark .border-slate-100,
+.dark .border-slate-200 {
+  border-color: #2A3855 !important;
+}
+
+/* Headings and main text */
+.dark [class*="text-[#0B1D3A]"],
+.dark .text-navy-900,
+.dark .text-navy-800,
+.dark .text-slate-800,
+.dark .text-slate-900 {
+  color: #F1F5F9 !important;
+}
+
+/* Secondary text */
+.dark .text-slate-500,
+.dark .text-slate-600,
+.dark .text-slate-700 {
+  color: #A9B6CB !important;
+}
+
+/* Form fields */
+.dark input,
+.dark textarea,
+.dark select {
+  background-color: #0F1A2E !important;
+  color: #E2E8F0 !important;
+  border-color: #2A3855 !important;
+}
+
+.dark input::placeholder,
+.dark textarea::placeholder {
+  color: #64748B !important;
+}
+
+/* Gold buttons / active menu item keep dark text */
+.dark [class*="bg-[#C59B27]"],
+.dark [class*="bg-[#C59B27]"] *,
+.dark .cb-gold-gradient,
+.dark .cb-gold-gradient *,
+.dark .bg-gold-400,
+.dark .bg-gold-400 *,
+.dark .bg-gold-500,
+.dark .bg-gold-500 * {
+  color: #0B1D3A !important;
+}
+
+/* Hover states on light surfaces */
+.dark [class*="hover:bg-[#FAF7F2]"]:hover {
+  background-color: #1B2A48 !important;
+}

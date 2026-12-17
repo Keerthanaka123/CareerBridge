@@ -24,6 +24,8 @@ import {
   HelpCircle,
   HeartHandshake,
   MessageSquare,
+  Moon,
+  Sun,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../services/api';
@@ -79,8 +81,25 @@ export default function DashboardLayout({ title, children }) {
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [darkMode, setDarkMode] = useState(() => {
+    try {
+      return localStorage.getItem('cb-theme') === 'dark';
+    } catch {
+      return false;
+    }
+  });
 
   const items = SIDEBAR_MENUS[user?.role] || SIDEBAR_MENUS.student;
+
+  // Apply and remember the theme
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+    try {
+      localStorage.setItem('cb-theme', darkMode ? 'dark' : 'light');
+    } catch {
+      // ignore storage errors
+    }
+  }, [darkMode]);
 
   useEffect(() => {
     let mounted = true;
@@ -214,6 +233,15 @@ export default function DashboardLayout({ title, children }) {
               <HeartHandshake className="w-3.5 h-3.5" />
               Sponsor Students
             </Link>
+
+            <button
+              onClick={() => setDarkMode((d) => !d)}
+              className="p-2 rounded-xl border border-[#E8DFD0] bg-white hover:bg-[#FAF7F2] text-[#0B1D3A] cursor-pointer"
+              aria-label="Toggle dark mode"
+              title={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+            >
+              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
 
             <button
               onClick={() => setNotifOpen(!notifOpen)}
