@@ -19,6 +19,7 @@ import {
   Table,
   LoadingSpinner,
 } from '../../components/common/UI';
+import MockCheckout from '../../components/common/MockCheckout';
 import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -52,6 +53,7 @@ export function PaymentsPage() {
   const [includeQr, setIncludeQr] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(true);
   const [activeOrder, setActiveOrder] = useState(null);
+  const [mockOrder, setMockOrder] = useState(null);
   const [processing, setProcessing] = useState(false);
 
   const loadData = useCallback(async () => {
@@ -73,6 +75,39 @@ export function PaymentsPage() {
     loadData();
   }, [loadData]);
 
+  const completeMockPayment = async () => {
+    const data = mockOrder;
+    try {
+      const verifyRes = await api.post('/payments/verify', {
+        razorpayOrderId: data.order.id,
+        razorpayPaymentId: `pay_mock_${Date.now()}`,
+        razorpaySignature: 'mock_signature',
+      });
+      showToast(verifyRes.data.message || 'Payment successful.', 'success');
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Payment verification failed.', 'error');
+    } finally {
+      setMockOrder(null);
+      setActiveOrder(null);
+      loadData();
+    }
+  };
+
+  const cancelMockPayment = async () => {
+    const data = mockOrder;
+    setMockOrder(null);
+    try {
+      await api.post(`/payments/${data.payment._id}/fail`, {
+        status: 'cancelled',
+        reason: 'User closed the payment window.',
+      });
+    } catch {
+      // ignore
+    }
+    showToast('Payment cancelled.', 'info');
+    loadData();
+  };
+
   const launchCheckout = async () => {
     if (!acceptedTerms) {
       showToast('Please accept the payment terms before proceeding.', 'error');
@@ -88,16 +123,9 @@ export function PaymentsPage() {
 
       setActiveOrder(data);
 
-      // MOCK MODE: simulate a successful payment without opening Razorpay
+      // Simulated checkout window (no Razorpay account needed)
       if (data.mock) {
-        const verifyRes = await api.post('/payments/verify', {
-          razorpayOrderId: data.order.id,
-          razorpayPaymentId: `pay_mock_${Date.now()}`,
-          razorpaySignature: 'mock_signature',
-        });
-        showToast(verifyRes.data.message || 'Payment successful (mock mode).', 'success');
-        setActiveOrder(null);
-        loadData();
+        setMockOrder(data);
         setProcessing(false);
         return;
       }
@@ -166,7 +194,7 @@ export function PaymentsPage() {
       rzp.open();
     } catch (err) {
       showToast(
-        err?.response?.data?.message || 'Unable to initiate Razorpay order.',
+        err?.response?.data?.message || 'Unable to initiate payment order.',
         'error'
       );
     } finally {
@@ -190,6 +218,15 @@ export function PaymentsPage() {
 
   return (
     <Wrapper title="Payments & Donations">
+      <MockCheckout
+        open={Boolean(mockOrder)}
+        amount={mockOrder ? mockOrder.order.amount / 100 : 0}
+        description={mockOrder?.payment?.description || ''}
+        customer={{ name: user?.fullName }}
+        onSuccess={completeMockPayment}
+        onCancel={cancelMockPayment}
+      />
+
       {loading ? (
         <LoadingSpinner />
       ) : (
@@ -198,24 +235,12 @@ export function PaymentsPage() {
             <div className="p-4 rounded-2xl border border-amber-300 bg-amber-50 flex items-start gap-3 text-sm text-amber-900">
               <AlertTriangle className="w-5 h-5 shrink-0 text-amber-600 mt-0.5" />
               <div>
-                <p className="font-bold">Razorpay Test Credentials Not Yet Configured</p>
+                <p className="font-bold">Payment Gateway Not Yet Configured</p>
                 <p className="mt-0.5">
                   Add <code className="font-mono">RAZORPAY_KEY_ID</code> and{' '}
                   <code className="font-mono">RAZORPAY_KEY_SECRET</code> to{' '}
-                  <code className="font-mono">backend/.env</code> to process live test-mode orders
-                  and UPI QR payments.
-                </p>
-              </div>
-            </div>
-          )}
-
-          {paymentConfig.mock && (
-            <div className="p-4 rounded-2xl border border-blue-300 bg-blue-50 flex items-start gap-3 text-sm text-blue-900">
-              <AlertTriangle className="w-5 h-5 shrink-0 text-blue-600 mt-0.5" />
-              <div>
-                <p className="font-bold">Demo Payment Mode</p>
-                <p className="mt-0.5">
-                  Payments are simulated for demonstration. No real money is charged.
+                  <code className="font-mono">backend/.env</code>, or set{' '}
+                  <code className="font-mono">MOCK_PAYMENTS=true</code> for a simulated checkout.
                 </p>
               </div>
             </div>
@@ -225,7 +250,7 @@ export function PaymentsPage() {
             <Card className="lg:col-span-7 space-y-5">
               <div className="flex items-center justify-between">
                 <div>
-                  <Badge tone="gold">{paymentConfig.mock ? 'Demo Mode' : 'Razorpay Test Mode'}</Badge>
+                  <Badge tone="gold">Test Mode</Badge>
                   <h2 className="text-xl font-bold text-[#0B1D3A] mt-2">Secure Checkout</h2>
                 </div>
                 <ShieldCheck className="w-7 h-7 text-[#C59B27]" />
@@ -262,15 +287,17 @@ export function PaymentsPage() {
                 </div>
               </div>
 
-              <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={includeQr}
-                  onChange={(e) => setIncludeQr(e.target.checked)}
-                />
-                <QrCode className="w-4 h-4 text-[#0B1D3A]" />
-                <span>Request Razorpay UPI QR flow (when enabled on merchant account)</span>
-              </label>
+              {!paymentConfig.mock && (
+                <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={includeQr}
+                    onChange={(e) => setIncludeQr(e.target.checked)}
+                  />
+                  <QrCode className="w-4 h-4 text-[#0B1D3A]" />
+                  <span>Request UPI QR flow (when enabled on merchant account)</span>
+                </label>
+              )}
 
               <label className="flex items-start gap-2.5 text-xs text-slate-600 cursor-pointer">
                 <input
@@ -292,8 +319,7 @@ export function PaymentsPage() {
                 loading={processing}
                 onClick={launchCheckout}
               >
-                <CreditCard className="w-4 h-4" />{' '}
-                {paymentConfig.mock ? 'Pay Now (Demo)' : 'Proceed to Razorpay Checkout'}
+                <CreditCard className="w-4 h-4" /> Proceed to Pay
               </Button>
 
               {activeOrder?.qr && !activeOrder.qr.qrAvailable && includeQr && (
@@ -305,12 +331,12 @@ export function PaymentsPage() {
               {activeOrder?.qr?.qrAvailable && (
                 <div className="p-4 rounded-xl border border-[#C59B27] bg-[#FAF7F2] text-center space-y-3">
                   <p className="text-sm font-bold text-[#0B1D3A]">
-                    Genuine Razorpay UPI QR — ₹{activeOrder.payment.totalAmount}
+                    UPI QR — ₹{activeOrder.payment.totalAmount}
                   </p>
                   <p className="text-xs text-slate-500">Ref: {activeOrder.payment.receiptNumber}</p>
                   <img
                     src={activeOrder.qr.qrImageUrl}
-                    alt="Razorpay UPI QR"
+                    alt="UPI QR"
                     className="w-48 h-48 mx-auto rounded-lg border bg-white p-2"
                   />
                   <Button size="sm" variant="primary" onClick={pollQrStatus}>
@@ -379,6 +405,38 @@ function DonationForm({ onSuccess }) {
     isAnonymous: false,
   });
   const [submitting, setSubmitting] = useState(false);
+  const [mockData, setMockData] = useState(null);
+
+  const completeMockDonation = async () => {
+    const data = mockData;
+    try {
+      await api.post('/payments/verify', {
+        razorpayOrderId: data.order.id,
+        razorpayPaymentId: `pay_mock_${Date.now()}`,
+        razorpaySignature: 'mock_signature',
+      });
+      showToast(`Thank you! Receipt Ref: ${data.donation.receiptReference}`, 'success');
+      if (onSuccess) onSuccess();
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Donation could not be confirmed.', 'error');
+    } finally {
+      setMockData(null);
+    }
+  };
+
+  const cancelMockDonation = async () => {
+    const data = mockData;
+    setMockData(null);
+    try {
+      await api.post(`/payments/${data.payment._id}/fail`, {
+        status: 'cancelled',
+        reason: 'User closed the payment window.',
+      });
+    } catch {
+      // ignore
+    }
+    showToast('Donation cancelled.', 'info');
+  };
 
   const donate = async (e) => {
     e.preventDefault();
@@ -386,20 +444,14 @@ function DonationForm({ onSuccess }) {
     try {
       const { data } = await api.post('/donations/create-order', form);
 
-      // MOCK MODE: simulate a successful donation without opening Razorpay
+      // Simulated checkout window (no Razorpay account needed)
       if (data.mock) {
-        await api.post('/payments/verify', {
-          razorpayOrderId: data.order.id,
-          razorpayPaymentId: `pay_mock_${Date.now()}`,
-          razorpaySignature: 'mock_signature',
-        });
-        showToast(`Thank you! Receipt Ref: ${data.donation.receiptReference}`, 'success');
-        if (onSuccess) onSuccess();
+        setMockData(data);
         return;
       }
 
       if (!window.Razorpay) {
-        showToast('Razorpay Checkout unavailable.', 'error');
+        showToast('Payment checkout unavailable.', 'error');
         return;
       }
       const rzp = new window.Razorpay({
@@ -428,58 +480,68 @@ function DonationForm({ onSuccess }) {
   };
 
   return (
-    <form onSubmit={donate} className="space-y-3">
-      <div className="flex flex-wrap gap-2">
-        {[100, 250, 500, 1000].map((amt) => (
-          <button
-            key={amt}
-            type="button"
-            onClick={() => setForm({ ...form, amount: amt })}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
-              Number(form.amount) === amt
-                ? 'bg-[#0B1D3A] text-white border-[#0B1D3A]'
-                : 'bg-white border-[#E2D9C8] text-[#0B1D3A]'
-            }`}
-          >
-            ₹{amt}
-          </button>
-        ))}
-      </div>
-      <Input
-        label="Custom Amount (₹)"
-        type="number"
-        min="10"
-        value={form.amount}
-        onChange={(e) => setForm({ ...form, amount: e.target.value })}
-        required
+    <>
+      <MockCheckout
+        open={Boolean(mockData)}
+        amount={mockData ? mockData.order.amount / 100 : 0}
+        description={mockData?.payment?.description || ''}
+        customer={{ name: form.donorName }}
+        onSuccess={completeMockDonation}
+        onCancel={cancelMockDonation}
       />
-      <Input
-        label="Your Name"
-        value={form.donorName}
-        onChange={(e) => setForm({ ...form, donorName: e.target.value })}
-        required
-      />
-      <Input
-        label="Email for Receipt"
-        type="email"
-        value={form.donorEmail}
-        onChange={(e) => setForm({ ...form, donorEmail: e.target.value })}
-        required
-      />
-      <Textarea
-        label="Encouragement Note (Optional)"
-        rows={2}
-        value={form.message}
-        onChange={(e) => setForm({ ...form, message: e.target.value })}
-      />
-      <p className="text-[11px] text-slate-500">
-        Disclaimer: Contributions support student educational sessions on CareerBridge and do not
-        claim tax-exempt charitable status.
-      </p>
-      <Button type="submit" variant="primary" className="w-full" loading={submitting}>
-        Contribute ₹{form.amount}
-      </Button>
-    </form>
+      <form onSubmit={donate} className="space-y-3">
+        <div className="flex flex-wrap gap-2">
+          {[100, 250, 500, 1000].map((amt) => (
+            <button
+              key={amt}
+              type="button"
+              onClick={() => setForm({ ...form, amount: amt })}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
+                Number(form.amount) === amt
+                  ? 'bg-[#0B1D3A] text-white border-[#0B1D3A]'
+                  : 'bg-white border-[#E2D9C8] text-[#0B1D3A]'
+              }`}
+            >
+              ₹{amt}
+            </button>
+          ))}
+        </div>
+        <Input
+          label="Custom Amount (₹)"
+          type="number"
+          min="10"
+          value={form.amount}
+          onChange={(e) => setForm({ ...form, amount: e.target.value })}
+          required
+        />
+        <Input
+          label="Your Name"
+          value={form.donorName}
+          onChange={(e) => setForm({ ...form, donorName: e.target.value })}
+          required
+        />
+        <Input
+          label="Email for Receipt"
+          type="email"
+          value={form.donorEmail}
+          onChange={(e) => setForm({ ...form, donorEmail: e.target.value })}
+          required
+        />
+        <Textarea
+          label="Encouragement Note (Optional)"
+          rows={2}
+          value={form.message}
+          onChange={(e) => setForm({ ...form, message: e.target.value })}
+        />
+        <p className="text-[11px] text-slate-500">
+          Disclaimer: Contributions support student educational sessions on CareerBridge and do not
+          claim tax-exempt charitable status.
+        </p>
+        <Button type="submit" variant="primary" className="w-full" loading={submitting}>
+          Contribute ₹{form.amount}
+        </Button>
+      </form>
+    </>
   );
 }
 
